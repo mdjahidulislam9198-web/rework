@@ -7,12 +7,13 @@ import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../co
 type Prod = { productId: string; sku: string; name: string; unit: string; sellingPrice: number; qty: number };
 type Cust = { customerId: string; name: string; phone: string; isWalkIn: boolean; outstanding: number };
 type Line = { p: Prod; qty: string; price: string; disc: string };
+const FALLBACK: Method[] = [{ code: 'CASH', label: 'Cash' }, { code: 'BANK', label: 'Bank' }, { code: 'BKASH', label: 'bKash' }, { code: 'NAGAD', label: 'Nagad' }];   // used until the server list arrives
 const WALK = 'CUS-000001', box = 'rounded-md border border-slate-300 px-3 py-2', btn = 'rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-60';
 
 // ═══ POINT OF SALE ═══  The server prices and totals everything; this screen only says WHAT was sold and HOW it was paid.
 export default function Pos() {
   const admin = useAuth().user?.role === 'ADMIN';
-  const [prods, setProds] = useState<Prod[]>([]); const [custs, setCusts] = useState<Cust[]>([]); const [methods, setMethods] = useState<Method[]>([]);
+  const [prods, setProds] = useState<Prod[]>([]); const [custs, setCusts] = useState<Cust[]>([]); const [methods, setMethods] = useState<Method[]>(FALLBACK);
   const [q, setQ] = useState(''); const [cart, setCart] = useState<Line[]>([]); const [cid, setCid] = useState(WALK);
   const [invDisc, setInvDisc] = useState(''); const [due, setDue] = useState(''); const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
   const [quote, setQuote] = useState<any>(null); const [err, setErr] = useState(''); const [done, setDone] = useState<any>(null); const [busy, setBusy] = useState(false);
@@ -20,7 +21,7 @@ export default function Pos() {
   const loadProds = () => call<Prod[]>('listProducts', {}).then(setProds);
   useEffect(() => {
     loadProds(); call<Cust[]>('listCustomers', {}).then(setCusts);
-    call<Method[]>('listPaymentMethods', {}).then(m => { setMethods(m); setPays([emptyLine(m[0]?.code)]); });
+    call<Method[]>('listPaymentMethods', {}).then(m => { setMethods(m); setPays([emptyLine(m[0]?.code)]); }).catch(() => { /* older backend: keep the built-in list */ });
   }, []);
 
   // What the server needs to price the sale.
@@ -41,7 +42,7 @@ export default function Pos() {
   useEffect(() => {
     key.current = crypto.randomUUID();                       // any change = a new sale attempt, so a retry can never reuse an old key
     setQuote(null); if (!cart.length) return; const b = payload(); if (!b) return;
-    const t = setTimeout(() => { call('quoteSale', b).then(r => { setQuote(r); setErr(''); }).catch((e: any) => setErr(e.message)); }, 400);
+    const t = setTimeout(() => { call('quoteSale', b).then(r => { setQuote(r); setErr(''); }).catch((e: any) => setErr(e.message + (/Unknown action/.test(e.message) ? ' The backend is out of date: replace the Code file and deploy a new version.' : ''))); }, 400);
     return () => clearTimeout(t);
   }, [cart, cid, invDisc]);
   useEffect(() => { key.current = crypto.randomUUID(); }, [pays, due]);
@@ -50,7 +51,11 @@ export default function Pos() {
   const add = (p: Prod) => { setDone(null); setQ(''); setCart(c => { const i = c.findIndex(l => l.p.productId === p.productId);
     return i >= 0 ? c.map((l, j) => (j === i ? { ...l, qty: String((parseQty(l.qty) || 0) / 1000 + 1) } : l)) : [...c, { p, qty: '1', price: (p.sellingPrice / 100).toFixed(2), disc: '' }]; }); };
   const setLine = (i: number, k: 'qty' | 'price' | 'disc', v: string) => setCart(cart.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
-  const pp = toPayload(pays), paid = pp.ok ? pp.total : 0, total = quote ? quote.total : null, dueAmt = total === null ? null : total - paid;
+  const pp = toPayload(pays), paid = pp.ok ? pp.total : 0;
+  // Instant estimate (price × qty − discounts). The server's quote replaces it as soon as it arrives and adds VAT when VAT is on.
+  const lineEst = (l: Line): number => { const price = admin ? (parseBdt(l.price) ?? l.p.sellingPrice) : l.p.sellingPrice; const d = l.disc.trim() ? (parseBdt(l.disc) || 0) : 0; return Math.round((parseQty(l.qty) || 0) * price / 1000) - d; };
+  const estimate = (): number | null => { if (!payload()) return null; return cart.reduce((s, l) => s + lineEst(l), 0) - (invDisc.trim() ? (parseBdt(invDisc) || 0) : 0); };
+  const total = quote ? quote.total : estimate(), dueAmt = total === null ? null : total - paid;
 
   async function sell() {
     setErr(''); const b = payload();
@@ -79,13 +84,13 @@ export default function Pos() {
           <td><input className={box + ' w-20'} inputMode="decimal" value={l.qty} onChange={e => setLine(i, 'qty', e.target.value)} /></td>
           <td><input className={box + ' w-24'} inputMode="decimal" disabled={!admin} value={l.price} onChange={e => setLine(i, 'price', e.target.value)} title={admin ? '' : 'Only an Admin can change prices'} /></td>
           <td><input className={box + ' w-24'} inputMode="decimal" value={l.disc} onChange={e => setLine(i, 'disc', e.target.value)} /></td>
-          <td>{lt === undefined ? '…' : bdt(lt)}</td><td><button className="underline" onClick={() => setCart(cart.filter((_, j) => j !== i))}>Remove</button></td></tr>); })}</tbody></table></div>}
+          <td>{bdt(lt === undefined ? lineEst(l) : lt)}</td><td><button className="underline" onClick={() => setCart(cart.filter((_, j) => j !== i))}>Remove</button></td></tr>); })}</tbody></table></div>}
       {!!cart.length && <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2"><label className="block text-sm text-slate-600">Customer</label>
           <select className={box + ' w-full'} value={cid} onChange={e => setCid(e.target.value)}>{custs.map(c => <option key={c.customerId} value={c.customerId}>{c.name}{c.phone ? ' · ' + c.phone : ''}{c.outstanding ? ' (owes ' + bdt(c.outstanding) + ')' : ''}</option>)}</select>
           <label className="block text-sm text-slate-600">Invoice discount ৳ (optional)</label><input className={box + ' w-full'} inputMode="decimal" value={invDisc} onChange={e => setInvDisc(e.target.value)} />
           {dueAmt !== null && dueAmt > 0 && <><label className="block text-sm text-slate-600">Due date (default: customer's credit days)</label><input type="date" className={box} value={due} onChange={e => setDue(e.target.value)} /></>}</div>
-        <div className="space-y-2"><div className="text-lg">Total <b>{total === null ? '…' : bdt(total)}</b>{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. VAT {bdt(quote.vatTotal)})</span>}</div>
+        <div className="space-y-2"><div className="text-lg">Total <b>{total === null ? '…' : bdt(total)}</b>{total !== null && !quote && <span className="text-sm text-slate-500"> (estimate)</span>}{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. VAT {bdt(quote.vatTotal)})</span>}</div>
           <PayLines methods={methods} lines={pays} onChange={setPays} />
           <button type="button" className="text-sm underline" disabled={total === null} onClick={() => setPays([{ ...emptyLine(methods[0]?.code), amount: ((total || 0) / 100).toFixed(2) }])}>Customer pays the full amount</button>
           <div className="text-sm">Paid {bdt(paid)}{dueAmt !== null && (dueAmt > 0 ? <b className="text-amber-700"> · Due {bdt(dueAmt)} (credit)</b> : dueAmt < 0 ? <b className="text-red-700"> · Paid more than the total</b> : ' · Fully paid')}</div>
