@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, call } from '../api/client';
 import { useAuth } from '../auth';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
+import { downloadPdf } from '../lib/pdf';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
 
 type Prod = { productId: string; sku: string; name: string; unit: string; sellingPrice: number; qty: number };
@@ -16,7 +17,7 @@ export default function Pos() {
   const [prods, setProds] = useState<Prod[]>([]); const [custs, setCusts] = useState<Cust[]>([]); const [methods, setMethods] = useState<Method[]>(FALLBACK);
   const [q, setQ] = useState(''); const [cart, setCart] = useState<Line[]>([]); const [cid, setCid] = useState(WALK);
   const [invDisc, setInvDisc] = useState(''); const [due, setDue] = useState(''); const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
-  const [quote, setQuote] = useState<any>(null); const [err, setErr] = useState(''); const [done, setDone] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const [quote, setQuote] = useState<any>(null); const [err, setErr] = useState(''); const [done, setDone] = useState<any>(null); const [busy, setBusy] = useState(false); const [inv, setInv] = useState<{ s: 'busy' | 'ready' | 'error'; d?: any; msg?: string } | null>(null);
   const key = useRef(crypto.randomUUID());
   const loadProds = () => call<Prod[]>('listProducts', {}).then(setProds);
   useEffect(() => {
@@ -57,13 +58,18 @@ export default function Pos() {
   const estimate = (): number | null => { if (!payload()) return null; return cart.reduce((s, l) => s + lineEst(l), 0) - (invDisc.trim() ? (parseBdt(invDisc) || 0) : 0); };
   const total = quote ? quote.total : estimate(), dueAmt = total === null ? null : total - paid;
 
+  // The PDF is built AFTER the sale is saved. If that fails the sale still stands and you can retry.
+  function prepareInvoice(saleId: string) {
+    setInv({ s: 'busy' });
+    call('getInvoice', { saleId }).then(d => setInv({ s: 'ready', d })).catch((e: any) => setInv({ s: 'error', msg: e.message }));
+  }
   async function sell() {
     setErr(''); const b = payload();
     if (!b) return setErr('Check quantities and discounts (numbers only).'); if (!pp.ok) return setErr(pp.error);
     setBusy(true);
     try {
       const r = await call('createSale', { ...b, payments: pp.lines, dueDate: due || undefined }, key.current);
-      setDone(r); setCart([]); setInvDisc(''); setDue(''); setPays([emptyLine(methods[0]?.code)]); setCid(WALK); loadProds();
+      setDone(r); prepareInvoice(r.saleId); setCart([]); setInvDisc(''); setDue(''); setPays([emptyLine(methods[0]?.code)]); setCid(WALK); loadProds();
     } catch (e: any) {
       setErr(e.message + (e instanceof ApiError && e.code === 'NETWORK' ? ' Press Sell again once. The same key means it cannot be saved twice.' : ''));
     } finally { setBusy(false); }
@@ -72,7 +78,9 @@ export default function Pos() {
   return (
     <div className="space-y-4">
       <h2 className="text-xl font-semibold">Sell</h2>
-      {done && <div className="rounded-md bg-green-50 p-3 text-green-900">Sale saved. Invoice <b>{done.invoiceNo}</b>: total {bdt(done.total)}, paid {bdt(done.paid)}{done.due > 0 && <>, <b>due {bdt(done.due)}</b> (by {done.dueDate})</>}.</div>}
+      {done && <div className="rounded-md bg-green-50 p-3 text-green-900">Sale saved. Invoice <b>{done.invoiceNo}</b>: total {bdt(done.total)}, paid {bdt(done.paid)}{done.due > 0 && <>, <b>due {bdt(done.due)}</b> (by {done.dueDate})</>}.
+        <div className="mt-2">{inv?.s === 'busy' && <span>Preparing invoice PDF…</span>}{inv?.s === 'ready' && <button className="underline" onClick={() => downloadPdf(inv.d.base64, inv.d.name)}>Download invoice (PDF)</button>}
+          {inv?.s === 'error' && <span>Invoice not ready ({inv.msg}) <button className="underline" onClick={() => prepareInvoice(done.saleId)}>Retry invoice</button></span>}</div></div>}
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <div className="relative"><input className={box + ' w-full'} placeholder="Search product by name or code…" value={q} onChange={e => setQ(e.target.value)} />
         {!!matches.length && <ul className="absolute z-10 mt-1 w-full rounded-md border bg-white shadow">{matches.map(p => (
