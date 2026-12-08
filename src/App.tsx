@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Users from './pages/Users';
 import Account from './pages/Account';
+import Settings from './pages/Settings';
 import Inventory from './pages/Inventory';
 import Pos from './pages/Pos';
 import Customers from './pages/Customers';
@@ -36,6 +37,7 @@ function Layout() {
           <NavLink to="/customers" className={link}>Customers</NavLink>
           <NavLink to="/inventory" className={link}>Inventory</NavLink>
           {user?.role === 'ADMIN' && <NavLink to="/users" className={link}>Users</NavLink>}
+          {user?.role === 'ADMIN' && <NavLink to="/settings" className={link}>Settings</NavLink>}
           <NavLink to="/account" className={link}>Account</NavLink>
         </nav>
         <div className="flex items-center gap-3"><Countdown /><span className="text-sm">{user?.username}</span>
@@ -52,7 +54,7 @@ function RequireAuth() {
   if (loading) return <p className="p-6 text-slate-600">Loading…</p>;
   return user ? <Layout /> : <Navigate to="/login" replace />;
 }
-function AdminOnly() { return useAuth().user?.role === 'ADMIN' ? <Users /> : <Navigate to="/" replace />; }
+function AdminOnly({ children }: { children: ReactElement }) { return useAuth().user?.role === 'ADMIN' ? children : <Navigate to="/" replace />; }
 
 export default function App() {
   return (
@@ -64,7 +66,8 @@ export default function App() {
         <Route path="sales" element={<Sales />} />
         <Route path="customers" element={<Customers />} />
         <Route path="inventory" element={<Inventory />} />
-        <Route path="users" element={<AdminOnly />} />
+        <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
+        <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
         <Route path="account" element={<Account />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
