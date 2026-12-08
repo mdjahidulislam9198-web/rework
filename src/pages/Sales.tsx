@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { call } from '../api/client';
 import { useAuth } from '../auth';
 import { bdt, qtyFmt } from '../lib/money';
+import { downloadPdf } from '../lib/pdf';
 
 const box = 'rounded-md border border-slate-300 px-3 py-2';
 const badge: Record<string, string> = { PAID: 'bg-green-100 text-green-800', PARTIAL: 'bg-amber-100 text-amber-800', UNPAID: 'bg-red-100 text-red-800' };
@@ -10,7 +11,11 @@ const badge: Record<string, string> = { PAID: 'bg-green-100 text-green-800', PAR
 export default function Sales() {
   const admin = useAuth().user?.role === 'ADMIN';
   const [list, setList] = useState<any[]>([]); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
-  const [d, setD] = useState<any>(null); const [err, setErr] = useState('');
+  const [d, setD] = useState<any>(null); const [err, setErr] = useState(''); const [pdfBusy, setPdfBusy] = useState(false);
+  async function invoice(force = false) {
+    setErr(''); setPdfBusy(true);
+    try { const r: any = await call('getInvoice', { saleId: d.sale.saleId, force }); downloadPdf(r.base64, r.name); } catch (e: any) { setErr(e.message); } finally { setPdfBusy(false); }
+  }
   const load = () => call<any[]>('listSales', { search, from: from || undefined, to: to || undefined }).then(setList).catch(e => setErr(e.message));
   useEffect(() => { load(); }, [search, from, to]);
   const open = (id: string) => call('getSale', { saleId: id }).then(setD).catch((e: any) => setErr(e.message));
@@ -35,6 +40,8 @@ export default function Sales() {
             <div><b>Total {bdt(d.sale.total)}</b> · Paid {bdt(d.sale.paid)} · Due {bdt(d.sale.due)}</div>
             {admin && d.sale.cogsTotal !== undefined && <div className="text-slate-500">Cost {bdt(d.sale.cogsTotal)} · Profit {bdt(d.sale.netTotal - d.sale.cogsTotal)}</div>}</div>
           {d.payments.map((p: any) => <div key={p.paymentId} className="text-sm text-slate-600">{p.date}: {bdt(p.amount)} ({p.lines.map((l: any) => l.method + ' ' + bdt(l.amount)).join(', ')})</div>)}
-          {admin && d.sale.status === 'POSTED' && <button className="text-sm underline" onClick={reverse}>Reverse this sale</button>}</div>}</div></div>
+          <div className="flex gap-4 text-sm"><button className="underline disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice()}>{pdfBusy ? 'Preparing…' : 'Download invoice (PDF)'}</button>
+            {admin && <button className="underline disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice(true)} title="Rebuild with the current business details">Rebuild PDF</button>}
+            {admin && d.sale.status === 'POSTED' && <button className="underline" onClick={reverse}>Reverse this sale</button>}</div></div>}</div></div>
   );
 }
