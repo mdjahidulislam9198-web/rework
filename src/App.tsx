@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard';
 import Users from './pages/Users';
 import Account from './pages/Account';
 import Settings from './pages/Settings';
+import Receivables from './pages/Receivables';
 import Inventory from './pages/Inventory';
 import Pos from './pages/Pos';
 import Customers from './pages/Customers';
@@ -36,6 +37,7 @@ function Layout() {
           <NavLink to="/sales" className={link}>Sales</NavLink>
           <NavLink to="/customers" className={link}>Customers</NavLink>
           <NavLink to="/inventory" className={link}>Inventory</NavLink>
+          {user?.role === 'ADMIN' && <NavLink to="/receivables" className={link}>Receivables</NavLink>}
           {user?.role === 'ADMIN' && <NavLink to="/users" className={link}>Users</NavLink>}
           {user?.role === 'ADMIN' && <NavLink to="/settings" className={link}>Settings</NavLink>}
           <NavLink to="/account" className={link}>Account</NavLink>
@@ -66,6 +68,7 @@ export default function App() {
         <Route path="sales" element={<Sales />} />
         <Route path="customers" element={<Customers />} />
         <Route path="inventory" element={<Inventory />} />
+        <Route path="receivables" element={<AdminOnly><Receivables /></AdminOnly>} />
         <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
         <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
         <Route path="account" element={<Account />} />
