@@ -2,10 +2,31 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { call } from '../api/client';
 import { useAuth } from '../auth';
 import { bdt, parseBdt } from '../lib/money';
+import { downloadPdf } from '../lib/pdf';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
 
 const box = 'rounded-md border border-slate-300 px-3 py-2', btn = 'rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-60';
 type C = { customerId: string; name: string; phone: string; address: string; creditDays: number; outstanding: number; isWalkIn: boolean; isActive: boolean };
+
+// ═══ Statement: every invoice, payment and reversal for a date range, with running balance and a PDF ═══
+function Statement({ id }: { id: string }) {
+  const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [s, setS] = useState<any>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const body = () => ({ customerId: id, from: from || undefined, to: to || undefined });
+  const show = () => { setErr(''); call('getStatement', body()).then(setS).catch((e: any) => setErr(e.message)); };
+  async function pdf() { setBusy(true); setErr(''); try { const r: any = await call('getStatementPdf', body()); downloadPdf(r.base64, r.name); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }
+  useEffect(() => { setS(null); }, [id]);
+  return (
+    <div className="space-y-2 rounded-md border border-slate-200 p-3"><h4 className="font-medium">Statement</h4>
+      <div className="flex flex-wrap items-center gap-2 text-sm"><input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /> to <input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} />
+        <button className={btn} onClick={show}>Show</button>{s && <button className="underline disabled:opacity-50" disabled={busy} onClick={pdf}>{busy ? 'Preparing…' : 'Download PDF'}</button>}</div>
+      {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+      {s && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-1">Date</th><th>Description</th><th className="text-right">Charges</th><th className="text-right">Payments</th><th className="text-right">Balance</th></tr></thead>
+        <tbody><tr className="border-b italic"><td className="p-1"></td><td>Opening balance</td><td></td><td></td><td className="text-right">{bdt(s.opening)}</td></tr>
+          {s.rows.map((r: any, i: number) => <tr key={i} className="border-b"><td className="p-1">{r.date}</td><td>{r.text}</td><td className="text-right">{r.debit ? bdt(r.debit) : ''}</td><td className="text-right">{r.credit ? bdt(r.credit) : ''}</td><td className="text-right">{bdt(r.balance)}</td></tr>)}</tbody>
+        <tfoot><tr className="font-semibold"><td className="p-1" colSpan={4}>Balance due</td><td className="text-right">{bdt(s.closing)}</td></tr></tfoot></table></div>}
+    </div>
+  );
+}
 
 // ═══ One customer: open invoices, receive a payment (auto = oldest first, or choose invoices), history ═══
 function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange: () => void }) {
@@ -42,6 +63,7 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
         <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td>{bdt(b.total)}</td><td>{bdt(b.open)}</td>
           {mode === 'MANUAL' && <td><input className={box + ' w-24'} inputMode="decimal" value={alloc[b.billId] || ''} onChange={e => setAlloc({ ...alloc, [b.billId]: e.target.value })} /></td>}</tr>)}</tbody></table>
         {!d.openBills.length && <p className="p-2 text-slate-500">No open invoices.</p>}</div>
+      <Statement id={id} />
       <div className="grid gap-4 sm:grid-cols-2">
         <div><h4 className="font-medium">Recent invoices</h4><ul className="text-sm">{d.sales.slice(0, 8).map((s: any) => <li key={s.saleId}>{s.date} · {s.invoiceNo} · {bdt(s.total)} {s.due > 0 && <span className="text-amber-700">(due {bdt(s.due)})</span>}</li>)}</ul></div>
         <div><h4 className="font-medium">Recent payments</h4><ul className="text-sm">{d.payments.slice(0, 8).map((p: any) => <li key={p.paymentId}>{p.date} · {bdt(p.total)} {p.initial ? '(at sale)' : admin && <button className="ml-2 underline" onClick={() => reverse(p.txnId)}>Reverse</button>}</li>)}</ul></div></div>
