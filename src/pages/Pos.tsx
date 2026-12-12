@@ -5,7 +5,7 @@ import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
 
-type Prod = { productId: string; sku: string; name: string; unit: string; sellingPrice: number; qty: number };
+type Prod = { productId: string; sku: string; name: string; unit: string; category?: string; sellingPrice: number; qty: number };
 type Cust = { customerId: string; name: string; phone: string; isWalkIn: boolean; outstanding: number };
 type Line = { p: Prod; qty: string; price: string; disc: string };
 const FALLBACK: Method[] = [{ code: 'CASH', label: 'Cash' }, { code: 'BANK', label: 'Bank' }, { code: 'BKASH', label: 'bKash' }, { code: 'NAGAD', label: 'Nagad' }];   // used until the server list arrives
@@ -15,7 +15,7 @@ const WALK = 'CUS-000001', box = 'rounded-md border border-slate-300 px-3 py-2',
 export default function Pos() {
   const admin = useAuth().user?.role === 'ADMIN';
   const [prods, setProds] = useState<Prod[]>([]); const [custs, setCusts] = useState<Cust[]>([]); const [methods, setMethods] = useState<Method[]>(FALLBACK);
-  const [q, setQ] = useState(''); const [cart, setCart] = useState<Line[]>([]); const [cid, setCid] = useState(WALK);
+  const [q, setQ] = useState(''); const [cat, setCat] = useState('All'); const [cart, setCart] = useState<Line[]>([]); const [cid, setCid] = useState(WALK);
   const [invDisc, setInvDisc] = useState(''); const [due, setDue] = useState(''); const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
   const [quote, setQuote] = useState<any>(null); const [err, setErr] = useState(''); const [done, setDone] = useState<any>(null); const [busy, setBusy] = useState(false); const [inv, setInv] = useState<{ s: 'busy' | 'ready' | 'error'; d?: any; msg?: string } | null>(null);
   const key = useRef(crypto.randomUUID());
@@ -48,10 +48,13 @@ export default function Pos() {
   }, [cart, cid, invDisc]);
   useEffect(() => { key.current = crypto.randomUUID(); }, [pays, due]);
 
-  const matches = q.trim() ? prods.filter(p => (p.name + ' ' + p.sku).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
+  const catOf = (p: Prod) => p.category?.trim() || 'Other';
+  const cats = ['All', ...Array.from(new Set(prods.map(catOf))).sort()];
+  const shown = prods.filter(p => (cat === 'All' || catOf(p) === cat) && (p.name + ' ' + p.sku).toLowerCase().includes(q.trim().toLowerCase()));
   const add = (p: Prod) => { setDone(null); setQ(''); setCart(c => { const i = c.findIndex(l => l.p.productId === p.productId);
     return i >= 0 ? c.map((l, j) => (j === i ? { ...l, qty: String((parseQty(l.qty) || 0) / 1000 + 1) } : l)) : [...c, { p, qty: '1', price: (p.sellingPrice / 100).toFixed(2), disc: '' }]; }); };
   const setLine = (i: number, k: 'qty' | 'price' | 'disc', v: string) => setCart(cart.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const step = (i: number, by: number) => { const n = (parseQty(cart[i].qty) || 0) + by * 1000; if (n > 0) setLine(i, 'qty', String(n / 1000)); };
   const pp = toPayload(pays), paid = pp.ok ? pp.total : 0;
   // Instant estimate (price × qty − discounts). The server's quote replaces it as soon as it arrives and adds VAT when VAT is on.
   const lineEst = (l: Line): number => { const price = admin ? (parseBdt(l.price) ?? l.p.sellingPrice) : l.p.sellingPrice; const d = l.disc.trim() ? (parseBdt(l.disc) || 0) : 0; return Math.round((parseQty(l.qty) || 0) * price / 1000) - d; };
@@ -82,27 +85,45 @@ export default function Pos() {
         <div className="mt-2">{inv?.s === 'busy' && <span>Preparing invoice PDF…</span>}{inv?.s === 'ready' && <button className="underline" onClick={() => downloadPdf(inv.d.base64, inv.d.name)}>Download invoice (PDF)</button>}
           {inv?.s === 'error' && <span>Invoice not ready ({inv.msg}) <button className="underline" onClick={() => prepareInvoice(done.saleId)}>Retry invoice</button></span>}</div></div>}
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <div className="relative"><input className={box + ' w-full'} placeholder="Search product by name or code…" value={q} onChange={e => setQ(e.target.value)} />
-        {!!matches.length && <ul className="absolute z-10 mt-1 w-full rounded-md border bg-white shadow">{matches.map(p => (
-          <li key={p.productId}><button className="flex w-full justify-between px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-50" disabled={p.qty <= 0} onClick={() => add(p)}>
-            <span>{p.name} <span className="text-slate-500">{p.sku}</span></span><span>{bdt(p.sellingPrice)} · {qtyFmt(p.qty)} {p.unit}</span></button></li>))}</ul>}</div>
-      {!!cart.length && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Item</th><th>Qty</th><th>Price ৳</th><th>Discount ৳</th><th>Line total</th><th></th></tr></thead>
-        <tbody>{cart.map((l, i) => { const lt = quote?.lines?.[i]?.lineGross; return (<tr key={l.p.productId} className="border-b">
-          <td className="p-2">{l.p.name}<div className="text-slate-500">{qtyFmt(l.p.qty)} {l.p.unit} in stock</div></td>
-          <td><input className={box + ' w-20'} inputMode="decimal" value={l.qty} onChange={e => setLine(i, 'qty', e.target.value)} /></td>
-          <td><input className={box + ' w-24'} inputMode="decimal" disabled={!admin} value={l.price} onChange={e => setLine(i, 'price', e.target.value)} title={admin ? '' : 'Only an Admin can change prices'} /></td>
-          <td><input className={box + ' w-24'} inputMode="decimal" value={l.disc} onChange={e => setLine(i, 'disc', e.target.value)} /></td>
-          <td>{bdt(lt === undefined ? lineEst(l) : lt)}</td><td><button className="underline" onClick={() => setCart(cart.filter((_, j) => j !== i))}>Remove</button></td></tr>); })}</tbody></table></div>}
-      {!!cart.length && <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2"><label className="block text-sm text-slate-600">Customer</label>
-          <select className={box + ' w-full'} value={cid} onChange={e => setCid(e.target.value)}>{custs.map(c => <option key={c.customerId} value={c.customerId}>{c.name}{c.phone ? ' · ' + c.phone : ''}{c.outstanding ? ' (owes ' + bdt(c.outstanding) + ')' : ''}</option>)}</select>
-          <label className="block text-sm text-slate-600">Invoice discount ৳ (optional)</label><input className={box + ' w-full'} inputMode="decimal" value={invDisc} onChange={e => setInvDisc(e.target.value)} />
-          {dueAmt !== null && dueAmt > 0 && <><label className="block text-sm text-slate-600">Due date (default: customer's credit days)</label><input type="date" className={box} value={due} onChange={e => setDue(e.target.value)} /></>}</div>
-        <div className="space-y-2"><div className="text-lg">Total <b>{total === null ? '…' : bdt(total)}</b>{total !== null && !quote && <span className="text-sm text-slate-500"> (estimate)</span>}{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. VAT {bdt(quote.vatTotal)})</span>}</div>
-          <PayLines methods={methods} lines={pays} onChange={setPays} />
-          <button type="button" className="text-sm underline" disabled={total === null} onClick={() => setPays([{ ...emptyLine(methods[0]?.code), amount: ((total || 0) / 100).toFixed(2) }])}>Customer pays the full amount</button>
-          <div className="text-sm">Paid {bdt(paid)}{dueAmt !== null && (dueAmt > 0 ? <b className="text-amber-700"> · Due {bdt(dueAmt)} (credit)</b> : dueAmt < 0 ? <b className="text-red-700"> · Paid more than the total</b> : ' · Fully paid')}</div>
-          <button className={btn} disabled={busy || total === null} onClick={sell}>{busy ? 'Saving…' : 'Sell'}</button></div></div>}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <section className="space-y-3">
+          <input className={box + ' w-full'} placeholder="Search by name or code" value={q} onChange={e => setQ(e.target.value)} />
+          <div className="flex gap-2 overflow-x-auto pb-1">{cats.map(c => <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}
+            className={'whitespace-nowrap rounded-full border px-3 py-1 text-sm ' + (cat === c ? 'border-sky-700 bg-sky-700 text-white' : 'border-sky-200 bg-white')}>{c}</button>)}</div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{shown.map(p => (
+            <button key={p.productId} type="button" disabled={p.qty <= 0} onClick={() => add(p)} className="flex flex-col gap-1 rounded-lg border border-sky-200 bg-white p-3 text-left hover:border-sky-600 disabled:opacity-50">
+              <span className="font-medium">{p.name}</span><span className="text-xs text-slate-500">{p.sku}</span>
+              <span className="mt-auto font-semibold text-sky-800">{bdt(p.sellingPrice)}</span>
+              <span className="text-xs text-slate-500">{p.qty > 0 ? qtyFmt(p.qty) + ' ' + p.unit + ' in stock' : 'Out of stock'}</span></button>))}</div>
+          {!shown.length && <p className="text-slate-500">No products to show.</p>}
+        </section>
+        <section className="space-y-3 rounded-lg border border-sky-200 bg-white p-4">
+          <h3 className="font-semibold">Current bill</h3>
+          {!cart.length && <p className="text-sm text-slate-500">Choose a product to start the bill.</p>}
+          {cart.map((l, i) => { const lt = quote?.lines?.[i]?.lineGross; return (
+            <div key={l.p.productId} className="space-y-2 border-b border-sky-100 pb-3 text-sm">
+              <div className="flex justify-between gap-2"><span className="font-medium">{l.p.name}</span><b>{bdt(lt === undefined ? lineEst(l) : lt)}</b></div>
+              <div className="flex items-center gap-1"><button type="button" aria-label="Less" className="rounded border px-3 py-2" onClick={() => step(i, -1)}>−</button>
+                <input aria-label="Quantity" className={box + ' w-20 text-center'} inputMode="decimal" value={l.qty} onChange={e => setLine(i, 'qty', e.target.value)} />
+                <button type="button" aria-label="More" className="rounded border px-3 py-2" onClick={() => step(i, 1)}>+</button>
+                <button type="button" className="ml-auto underline" onClick={() => setCart(cart.filter((_, j) => j !== i))}>Remove</button></div>
+              <div className="grid grid-cols-2 gap-2">
+                <label>Price ৳<input className={box + ' w-full'} inputMode="decimal" disabled={!admin} value={l.price} onChange={e => setLine(i, 'price', e.target.value)} title={admin ? '' : 'Only an Admin can change prices'} /></label>
+                <label>Discount ৳<input className={box + ' w-full'} inputMode="decimal" value={l.disc} onChange={e => setLine(i, 'disc', e.target.value)} /></label></div>
+            </div>); })}
+          {!!cart.length && <>
+            <label className="block text-sm">Customer<select className={box + ' w-full'} value={cid} onChange={e => setCid(e.target.value)}>{custs.map(c => <option key={c.customerId} value={c.customerId}>{c.name}{c.phone ? ' · ' + c.phone : ''}{c.outstanding ? ' (owes ' + bdt(c.outstanding) + ')' : ''}</option>)}</select></label>
+            <label className="block text-sm">Invoice discount ৳<input className={box + ' w-full'} inputMode="decimal" value={invDisc} onChange={e => setInvDisc(e.target.value)} /></label>
+            {dueAmt !== null && dueAmt > 0 && <label className="block text-sm">Due date (default: customer's credit days)<input type="date" className={box + ' w-full'} value={due} onChange={e => setDue(e.target.value)} /></label>}
+            <div className="text-xl">Total <b>{total === null ? '…' : bdt(total)}</b>{total !== null && !quote && <span className="text-sm text-slate-500"> (estimate)</span>}{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. VAT {bdt(quote.vatTotal)})</span>}</div>
+            <div className="text-sm">Full payment by:</div>
+            <div className="grid grid-cols-4 gap-2">{methods.map(m => <button key={m.code} type="button" disabled={total === null} className="rounded-md border border-sky-300 bg-sky-50 py-2 text-sm"
+              onClick={() => setPays([{ ...emptyLine(m.code), amount: ((total || 0) / 100).toFixed(2) }])}>{m.label}</button>)}</div>
+            <PayLines methods={methods} lines={pays} onChange={setPays} />
+            <div className="text-sm">Paid {bdt(paid)}{dueAmt !== null && (dueAmt > 0 ? <b className="text-amber-700"> · Due {bdt(dueAmt)} (credit)</b> : dueAmt < 0 ? <b className="text-red-700"> · Paid more than the total</b> : ' · Fully paid')}</div>
+            <button className={btn + ' w-full'} disabled={busy || total === null} onClick={sell}>{busy ? 'Saving…' : 'Sell'}</button></>}
+        </section>
+      </div>
     </div>
   );
 }
