@@ -1,5 +1,7 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { call } from '../api/client';
+import { ask } from '../lib/ui';
 import { useAuth } from '../auth';
 import { bdt, qtyFmt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
@@ -10,7 +12,7 @@ const badge: Record<string, string> = { PAID: 'bg-green-100 text-green-800', PAR
 // ═══ Sales list and invoice detail. Admins can reverse a sale (needs a reason; receipts applied to it must be reversed first) ═══
 export default function Sales() {
   const admin = useAuth().user?.role === 'ADMIN';
-  const [list, setList] = useState<any[]>([]); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [list, setList] = useState<any[]>([]); const [url] = useSearchParams(); const [search, setSearch] = useState(url.get('q') || ''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [d, setD] = useState<any>(null); const [err, setErr] = useState(''); const [pdfBusy, setPdfBusy] = useState(false);
   async function invoice(force = false) {
     setErr(''); setPdfBusy(true);
@@ -20,7 +22,7 @@ export default function Sales() {
   useEffect(() => { load(); }, [search, from, to]);
   const open = (id: string) => call('getSale', { saleId: id }).then(setD).catch((e: any) => setErr(e.message));
   async function reverse() {
-    const reason = window.prompt('Reason for reversing this sale (required):'); if (!reason) return;
+    const reason = await ask('Reason for reversing this sale (required):'); if (!reason) return;
     try { await call('reverseDocument', { txnId: d.sale.txnId, reason }); setD(null); load(); } catch (e: any) { setErr(e.message); }
   }
   return (
