@@ -29,6 +29,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
   const [d, setD] = useState<any>(null); const [methods, setMethods] = useState<Method[]>([]); const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
   const [mode, setMode] = useState<'AUTO' | 'MANUAL'>('AUTO'); const [alloc, setAlloc] = useState<Record<string, string>>({}); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const key = useRef(crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
   const load = () => call('getVendor', { vendorId: id }).then(setD).catch((e: any) => setErr(e.message));
   useEffect(() => { setD(null); setMsg(''); load(); call<Method[]>('listPaymentMethods', {}).then(m => { setMethods(m); setPays([emptyLine(m[0]?.code)]); }); }, [id]);
   useEffect(() => { key.current = crypto.randomUUID(); }, [pays, mode, alloc]);
@@ -37,7 +38,8 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
     e.preventDefault(); setErr(''); setMsg(''); const pp = toPayload(pays); if (!pp.ok) return setErr(pp.error); if (!pp.total) return setErr('Enter the amount paid.');
     const body: any = { vendorId: id, lines: pp.lines, mode };
     if (mode === 'MANUAL') body.allocations = Object.entries(alloc).filter(([, v]) => v.trim()).map(([billId, v]) => ({ billId, amount: parseBdt(v) }));
-    try { const r: any = await call('payVendor', body, key.current); setMsg(`Paid ${bdt(r.total)} (${r.paymentId}).`); setAlloc({}); setPays([emptyLine(methods[0]?.code)]); load(); onChange(); } catch (x: any) { setErr(x.message); }
+    setBusy(true);
+    try { const r: any = await call('payVendor', body, key.current); setMsg(`Paid ${bdt(r.total)} (${r.paymentId}).`); setAlloc({}); setPays([emptyLine(methods[0]?.code)]); load(); onChange(); } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   }
   async function reverse(txnId: string) { const reason = window.prompt('Reason for reversing this payment (required):'); if (!reason) return; try { await call('reverseDocument', { txnId, reason }); load(); onChange(); } catch (x: any) { setErr(x.message); } }
   const v = d.vendor;
@@ -46,7 +48,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
       <div><h3 className="text-lg font-semibold">{v.name}</h3><p className="text-sm text-slate-600">{v.phone} {v.address && '· ' + v.address} · terms {v.termsDays} days</p><p>We owe: <b>{bdt(v.outstanding)}</b></p></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}{msg && <p className="text-sm text-green-700">{msg}</p>}
       {!!d.openBills.length && <form onSubmit={payNow} className="space-y-3 rounded-md bg-slate-50 p-3"><h4 className="font-medium">Pay vendor</h4><PayLines methods={methods} lines={pays} onChange={setPays} />
-        <div className="text-sm"><label><input type="radio" checked={mode === 'AUTO'} onChange={() => setMode('AUTO')} /> Oldest bill first</label>{' '}<label className="ml-4"><input type="radio" checked={mode === 'MANUAL'} onChange={() => setMode('MANUAL')} /> I choose the bills</label></div><button className={btn}>Pay</button></form>}
+        <div className="text-sm"><label><input type="radio" checked={mode === 'AUTO'} onChange={() => setMode('AUTO')} /> Oldest bill first</label>{' '}<label className="ml-4"><input type="radio" checked={mode === 'MANUAL'} onChange={() => setMode('MANUAL')} /> I choose the bills</label></div><button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Pay'}</button></form>}
       <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Open bill</th><th>Date</th><th>Pay by</th><th>Total</th><th>Owed</th>{mode === 'MANUAL' && <th>Pay ৳</th>}</tr></thead>
         <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td>{bdt(b.total)}</td><td>{bdt(b.open)}</td>
           {mode === 'MANUAL' && <td><input className={box + ' w-24'} inputMode="decimal" value={alloc[b.billId] || ''} onChange={e => setAlloc({ ...alloc, [b.billId]: e.target.value })} /></td>}</tr>)}</tbody></table>
@@ -73,6 +75,6 @@ export default function Vendors() {
       <input className={box} placeholder="Search name or phone" value={search} onChange={e => setSearch(e.target.value)} />
       <div className="grid gap-4 lg:grid-cols-2"><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Vendor</th><th>Phone</th><th>We owe</th></tr></thead>
         <tbody>{list.map(v => <tr key={v.vendorId} className={'cursor-pointer border-b hover:bg-slate-100 ' + (sel === v.vendorId ? 'bg-slate-100' : '')} onClick={() => setSel(v.vendorId)}><td className="p-2">{v.name}</td><td>{v.phone}</td><td>{v.outstanding ? bdt(v.outstanding) : '-'}</td></tr>)}</tbody></table></div>
-        {sel && <Detail id={sel} onChange={load} />}</div></div>
+        {sel && <Detail key={sel} id={sel} onChange={load} />}</div></div>
   );
 }
