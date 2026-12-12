@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
 // ═══ Grouped navigation. Hiding links is for convenience only; routes and the server enforce permissions ═══
@@ -24,29 +24,27 @@ export default function NavBar({ admin }: { admin: boolean }) {
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);   // mobile menu
   const [open, setOpen] = useState('');      // open group
-  const root = useRef<HTMLDivElement>(null);
   const close = () => { setMenu(false); setOpen(''); };
   useEffect(close, [pathname]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    const click = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) close(); };
-    document.addEventListener('keydown', key); document.addEventListener('pointerdown', click);
-    return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', click); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
   }, []);
 
   return (
-    <div ref={root} className="contents">
+    <div>
       <button type="button" className="rounded-md border border-white/30 px-3 py-2 text-sm lg:hidden" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰ Menu</button>
-      <nav className={(menu ? 'flex' : 'hidden') + ' order-last w-full flex-col gap-1 lg:order-first lg:flex lg:w-auto lg:flex-row lg:flex-wrap'}>
+      <nav className={(menu ? 'flex' : 'hidden') + ' mt-2 flex-col gap-1 lg:mt-0 lg:flex'}>
         {GROUPS.map(g => {
           if (g.to) return <NavLink key={g.label} to={g.to} end={g.to === '/'} onClick={close} className={({ isActive }) => top + tone(isActive)}><Icon d={g.icon} />{g.label}</NavLink>;
           const items = g.items!.filter(i => admin || !i.admin);
           if (!items.length) return null;
-          const active = items.some(i => i.to === pathname), shown = open === g.label;
+          const active = items.some(i => i.to === pathname), shown = open === g.label || (open === '' && active);
           return (
-            <div key={g.label} className="relative">
-              <button type="button" className={top + tone(active)} aria-expanded={shown} onClick={() => setOpen(shown ? '' : g.label)}><Icon d={g.icon} />{g.label}<span aria-hidden="true" className="ml-auto text-xs">▾</span></button>
-              {shown && <div className="mt-1 rounded-md border border-[#E5E7EB] bg-white py-1 text-[#263238] lg:absolute lg:left-0 lg:z-30 lg:min-w-48 lg:shadow-lg">
+            <div key={g.label}>
+              <button type="button" className={top + tone(active)} aria-expanded={shown} onClick={() => setOpen(shown ? '-' : g.label)}><Icon d={g.icon} />{g.label}<span aria-hidden="true" className="ml-auto text-xs">▾</span></button>
+              {shown && <div className="mt-1 rounded-md border border-[#E5E7EB] bg-white py-1 text-[#263238]">
                 {items.map(i => <NavLink key={i.to} to={i.to} onClick={close} className={({ isActive }) => 'block px-4 py-2 text-sm ' + (isActive ? 'bg-blue-50 font-semibold text-[#2563EB]' : 'hover:bg-slate-100')}>{i.label}</NavLink>)}
               </div>}
             </div>
