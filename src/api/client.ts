@@ -39,4 +39,3 @@ export async function call<T = any>(action: string, payload: object = {}, reques
   if (SAVED[action]) toast(SAVED[action]);
   return body.data as T;
 }
-```[cite: 2]
