@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, call } from '../api/client';
 import { ask } from '../lib/ui';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
+import { notWhole } from '../lib/units';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
 
 type Prod = { productId: string; sku: string; name: string; unit: string; qty: number; purchasePrice?: number };
@@ -21,7 +22,7 @@ function NewPurchase() {
 
   function payload(): any | null {
     if (!vid) return null; const items: any[] = [];
-    for (const l of cart) { const qty = parseQty(l.qty), cost = parseBdt(l.cost); if (!qty || cost === null) return null; items.push({ productId: l.p.productId, qty, unitCost: cost }); }
+    for (const l of cart) { const qty = parseQty(l.qty), cost = parseBdt(l.cost); if (!qty || cost === null || notWhole(l.p.unit, qty)) return null; items.push({ productId: l.p.productId, qty, unitCost: cost }); }
     return { vendorId: vid, supplierInvoiceNo: supplierNo, items, date: date || undefined };
   }
   useEffect(() => {
@@ -61,7 +62,7 @@ function NewPurchase() {
         {!!matches.length && <ul className="absolute z-10 mt-1 w-full rounded-md border bg-white shadow">{matches.map(p => <li key={p.productId}><button className="flex w-full justify-between px-3 py-2 text-left hover:bg-slate-100" onClick={() => add(p)}><span>{p.name} <span className="text-slate-500">{p.sku}</span></span><span>last cost {bdt(p.purchasePrice || 0)} · {qtyFmt(p.qty)} {p.unit} in stock</span></button></li>)}</ul>}</div>
       {!!cart.length && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Item</th><th>Qty</th><th>Unit cost ৳</th><th className="text-right">Line total</th><th></th></tr></thead>
         <tbody>{cart.map((l, i) => <tr key={l.p.productId} className="border-b"><td className="p-2">{l.p.name}<div className="text-slate-500">{qtyFmt(l.p.qty)} {l.p.unit} now</div></td>
-          <td><input className={box + ' w-20'} inputMode="decimal" value={l.qty} onChange={e => setLine(i, 'qty', e.target.value)} /></td>
+          <td><input className={box + ' w-20'} inputMode="decimal" value={l.qty} onChange={e => setLine(i, 'qty', e.target.value)} />{notWhole(l.p.unit, parseQty(l.qty)) && <div className="text-xs text-red-700">Whole {l.p.unit} only</div>}</td>
           <td><input className={box + ' w-28'} inputMode="decimal" value={l.cost} onChange={e => setLine(i, 'cost', e.target.value)} /></td>
           <td className="text-right">{bdt(quote?.lines?.[i]?.lineTotal ?? Math.round((parseQty(l.qty) || 0) * (parseBdt(l.cost) || 0) / 1000))}</td><td><button className="underline" onClick={() => setCart(cart.filter((_, j) => j !== i))}>Remove</button></td></tr>)}</tbody></table></div>}
       {!!cart.length && <div className="space-y-2"><div className="text-lg">Total <b>{total === null ? '…' : bdt(total)}</b>{total !== null && !quote && <span className="text-sm text-slate-500"> (estimate)</span>}{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. input VAT {bdt(quote.vatTotal)})</span>}</div>
