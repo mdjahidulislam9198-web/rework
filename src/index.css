@@ -18,3 +18,4 @@ main table { background: #fff; border: 1px solid #BAE6FD; font-variant-numeric: 
 main tr { border-color: #E0F2FE; }
 main thead th { background: #E0F2FE; }
 main th, main td { padding: 0.5rem; }
+main th.text-right { text-align: right; }
