@@ -1,5 +1,7 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { call } from '../api/client';
+import { ask } from '../lib/ui';
 import { useAuth } from '../auth';
 import { bdt, parseBdt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
@@ -50,7 +52,7 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
     finally { setBusy(false); }
   }
   async function reverse(txnId: string) {
-    const reason = window.prompt('Reason for reversing this receipt (required):'); if (!reason) return;
+    const reason = await ask('Reason for reversing this receipt (required):'); if (!reason) return;
     try { await call('reverseDocument', { txnId, reason }); load(); onChange(); } catch (x: any) { setErr(x.message); }
   }
   const c = d.customer;
@@ -75,9 +77,9 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
 }
 
 export default function Customers() {
-  const [show, setShow] = useState(false);
+  const [isNew] = useSearchParams(); const [show, setShow] = useState(isNew.has('new'));
   const admin = useAuth().user?.role === 'ADMIN';
-  const [list, setList] = useState<C[]>([]); const [search, setSearch] = useState(''); const [sel, setSel] = useState(''); const [err, setErr] = useState('');
+  const [list, setList] = useState<C[]>([]); const [search, setSearch] = useState(''); const [url] = useSearchParams(); const [sel, setSel] = useState(url.get('id') || ''); const [err, setErr] = useState('');
   const [f, setF] = useState({ name: '', phone: '', address: '', days: '' });
   const load = () => call<C[]>('listCustomers', { search }).then(setList).catch(e => setErr(e.message));
   useEffect(() => { load(); }, [search]);
