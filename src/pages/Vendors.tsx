@@ -1,5 +1,7 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { call } from '../api/client';
+import { ask } from '../lib/ui';
 import { bdt, parseBdt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
@@ -41,7 +43,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
     setBusy(true);
     try { const r: any = await call('payVendor', body, key.current); setMsg(`Paid ${bdt(r.total)} (${r.paymentId}).`); setAlloc({}); setPays([emptyLine(methods[0]?.code)]); load(); onChange(); } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   }
-  async function reverse(txnId: string) { const reason = window.prompt('Reason for reversing this payment (required):'); if (!reason) return; try { await call('reverseDocument', { txnId, reason }); load(); onChange(); } catch (x: any) { setErr(x.message); } }
+  async function reverse(txnId: string) { const reason = await ask('Reason for reversing this payment (required):'); if (!reason) return; try { await call('reverseDocument', { txnId, reason }); load(); onChange(); } catch (x: any) { setErr(x.message); } }
   const v = d.vendor;
   return (
     <div className="space-y-4 rounded-md border border-slate-200 bg-white p-4">
@@ -62,7 +64,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
 }
 
 export default function Vendors() {
-  const [show, setShow] = useState(false);
+  const [url] = useSearchParams(); const [show, setShow] = useState(url.has('new'));
   const [list, setList] = useState<any[]>([]); const [search, setSearch] = useState(''); const [sel, setSel] = useState(''); const [err, setErr] = useState('');
   const [f, setF] = useState({ name: '', phone: '', address: '', days: '' });
   const load = () => call<any[]>('listVendors', { search }).then(setList).catch(e => setErr(e.message));
