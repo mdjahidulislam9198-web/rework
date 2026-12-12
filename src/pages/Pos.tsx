@@ -32,7 +32,7 @@ export default function Pos() {
       const qty = parseQty(l.qty); if (!qty) return null;
       const disc = l.disc.trim() ? parseBdt(l.disc) : 0; if (disc === null) return null;
       const it: any = { productId: l.p.productId, qty }; if (disc) it.discount = disc;
-      if (admin) { const pr = parseBdt(l.price); if (pr !== null && pr !== l.p.sellingPrice) it.unitPrice = pr; }   // only an Admin may change a price
+      if (admin) { const pr = parseBdt(l.price); if (pr === null) return null; if (pr !== l.p.sellingPrice) it.unitPrice = pr; }   // only an Admin may change a price
       items.push(it);
     }
     const inv = invDisc.trim() ? parseBdt(invDisc) : 0; if (inv === null) return null;
@@ -43,8 +43,9 @@ export default function Pos() {
   useEffect(() => {
     key.current = crypto.randomUUID();                       // any change = a new sale attempt, so a retry can never reuse an old key
     setQuote(null); if (!cart.length) return; const b = payload(); if (!b) return;
-    const t = setTimeout(() => { call('quoteSale', b).then(r => { setQuote(r); setErr(''); }).catch((e: any) => setErr(e.message + (/Unknown action/.test(e.message) ? ' The backend is out of date: replace the Code file and deploy a new version.' : ''))); }, 400);
-    return () => clearTimeout(t);
+    let stale = false;   // ignore a reply that arrives after the bill has changed
+    const t = setTimeout(() => { call('quoteSale', b).then(r => { if (stale) return; setQuote(r); setErr(''); }).catch((e: any) => !stale && setErr(e.message + (/Unknown action/.test(e.message) ? ' The backend is out of date: replace the Code file and deploy a new version.' : ''))); }, 400);
+    return () => { stale = true; clearTimeout(t); };
   }, [cart, cid, invDisc]);
   useEffect(() => { key.current = crypto.randomUUID(); }, [pays, due]);
 
@@ -68,7 +69,7 @@ export default function Pos() {
   }
   async function sell() {
     setErr(''); const b = payload();
-    if (!b) return setErr('Check quantities and discounts (numbers only).'); if (!pp.ok) return setErr(pp.error);
+    if (!b) return setErr('Check quantities, prices and discounts (numbers only).'); if (!pp.ok) return setErr(pp.error);
     setBusy(true);
     try {
       const r = await call('createSale', { ...b, payments: pp.lines, dueDate: due || undefined }, key.current);
@@ -116,6 +117,7 @@ export default function Pos() {
             <label className="block text-sm">Invoice discount ৳<input className={box + ' w-full'} inputMode="decimal" value={invDisc} onChange={e => setInvDisc(e.target.value)} /></label>
             {dueAmt !== null && dueAmt > 0 && <label className="block text-sm">Due date (default: customer's credit days)<input type="date" className={box + ' w-full'} value={due} onChange={e => setDue(e.target.value)} /></label>}
             <div className="text-xl">Total <b>{total === null ? '…' : bdt(total)}</b>{total !== null && !quote && <span className="text-sm text-slate-500"> (estimate)</span>}{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. VAT {bdt(quote.vatTotal)})</span>}</div>
+            {total === null && <p role="alert" className="text-sm text-red-700">Check the quantity, price and discount boxes (numbers only).</p>}
             <div className="text-sm">Full payment by:</div>
             <div className="grid grid-cols-4 gap-2">{methods.map(m => <button key={m.code} type="button" disabled={total === null} className="rounded-md border border-sky-300 bg-sky-50 py-2 text-sm"
               onClick={() => setPays([{ ...emptyLine(m.code), amount: ((total || 0) / 100).toFixed(2) }])}>{m.label}</button>)}</div>
