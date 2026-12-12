@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
 import TopTools from './components/TopTools';
 import NavBar from './components/NavBar';
@@ -20,27 +20,42 @@ import Sales from './pages/Sales';
 // ═══ Session countdown: logs out cleanly when the 6-hour session ends ═══
 function Countdown() {
   const { user, logout } = useAuth();
+  const exp = Date.parse(user?.expiresAt ?? '');
   const [left, setLeft] = useState(0);
   useEffect(() => {
-    const tick = () => { const s = Math.floor((Date.parse(user!.expiresAt) - Date.now()) / 1000); setLeft(s); if (s <= 0) logout(); };
+    if (Number.isNaN(exp)) return;
+    const tick = () => { const s = Math.floor((exp - Date.now()) / 1000); setLeft(s); if (s <= 0) logout(); };
     tick(); const id = setInterval(tick, 1000); return () => clearInterval(id);
-  }, [user]);
-  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60);
-  return <span className="text-xs text-slate-600">Session ends in {h}h {m}m</span>;
+  }, [exp]);
+  if (Number.isNaN(exp)) return null;
+  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), soon = left < 600;
+  return <span className={'hidden text-xs md:inline ' + (soon ? 'font-semibold text-amber-200' : 'text-sky-100')} title="You will be signed out automatically">Session ends in {h > 0 ? h + 'h ' : ''}{m}m</span>;
 }
 
-// ═══ App layout: top bar + page area. CUSTOMIZE: add menu links in components/NavBar.tsx ═══
+// ═══ App layout: dark brand bar (logo, search, user) + light menu strip + page area.
+//     CUSTOMIZE: add menu links in components/NavBar.tsx.
+//     NOTE: <div role="banner"> is used instead of <header> so any global `header {}` rule in index.css cannot restyle it. ═══
 function Layout() {
   const { user, logout } = useAuth();
   const at = useLocation();
   return (
-    <div className="min-h-screen lg:flex">
-      <header className="p-3 text-white lg:w-60 lg:shrink-0"><div className="mb-3 px-3 text-lg font-semibold">⚡ Electrical Store</div><NavBar admin={user?.role === 'ADMIN'} /></header>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-end gap-3 border-b border-sky-200 bg-white px-4 py-2"><TopTools admin={user?.role === 'ADMIN'} /><Countdown /><span className="text-sm">{user?.username}</span>
-          <button className="text-sm underline" onClick={logout}>Sign out</button></div>
-        <main className="mx-auto max-w-7xl px-4 py-6"><div key={at.pathname + at.search}><Outlet /></div></main>
+    <div className="min-h-screen text-slate-800">
+      <div role="banner" className="sticky top-0 z-40 shadow-sm">
+        <div className="topbar bg-brand text-white">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+            <Link to="/" className="shrink-0 text-lg font-semibold">⚡ Electrical Store</Link>
+            <div className="order-last w-full md:order-none md:w-auto md:flex-1"><TopTools /></div>
+            <div className="ml-auto flex shrink-0 items-center gap-3 text-sm">
+              <Countdown />
+              <span aria-hidden="true" className="grid h-7 w-7 place-items-center rounded-full bg-white/20 text-xs font-semibold uppercase">{user?.username?.[0]}</span>
+              <span className="hidden sm:inline">{user?.username}</span>
+              <button type="button" className="rounded-md border border-white/40 px-3 py-1 text-xs font-medium hover:bg-white/10" onClick={logout}>Sign out</button>
+            </div>
+          </div>
+        </div>
+        <div className="border-b border-sky-200 bg-white"><div className="mx-auto max-w-7xl px-4"><NavBar admin={user?.role === 'ADMIN'} /></div></div>
       </div>
+      <main className="mx-auto max-w-7xl px-4 py-6"><div key={at.pathname + at.search}><Outlet /></div></main>
     </div>
   );
 }
