@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
+import TopTools from './components/TopTools';
 import NavBar from './components/NavBar';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -31,13 +32,14 @@ function Countdown() {
 // ═══ App layout: top bar + page area. CUSTOMIZE: add menu links in components/NavBar.tsx ═══
 function Layout() {
   const { user, logout } = useAuth();
+  const at = useLocation();
   return (
     <div className="min-h-screen lg:flex">
-      <header className="p-3 text-white lg:w-60 lg:shrink-0"><NavBar admin={user?.role === 'ADMIN'} /></header>
+      <header className="p-3 text-white lg:w-60 lg:shrink-0"><div className="mb-3 px-3 text-lg font-semibold">⚡ Electrical Store</div><NavBar admin={user?.role === 'ADMIN'} /></header>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-end gap-3 border-b border-sky-200 bg-white px-4 py-2"><Countdown /><span className="text-sm">{user?.username}</span>
+        <div className="flex flex-wrap items-center justify-end gap-3 border-b border-sky-200 bg-white px-4 py-2"><TopTools admin={user?.role === 'ADMIN'} /><Countdown /><span className="text-sm">{user?.username}</span>
           <button className="text-sm underline" onClick={logout}>Sign out</button></div>
-        <main className="mx-auto max-w-7xl px-4 py-6"><Outlet /></main>
+        <main className="mx-auto max-w-7xl px-4 py-6"><div key={at.pathname + at.search}><Outlet /></div></main>
       </div>
     </div>
   );
