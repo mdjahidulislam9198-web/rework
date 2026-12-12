@@ -1,1 +1,17 @@
 @import "tailwindcss";
+
+/* ═══ Theme. These rules are outside Tailwind's layers, so they override the classes used in the pages. ═══ */
+body { background: #F5F7FA; color: #263238; font-family: "Segoe UI", system-ui, Roboto, Arial, sans-serif; }
+h2 { color: #172B4D; }
+main input:not([type="checkbox"], [type="radio"]), main select, main textarea { background: #fff; }
+input:disabled { background: #F5F7FA !important; color: #64748b; }
+:focus-visible { outline: 2px solid #2563EB; outline-offset: 2px; }
+header :focus-visible { outline-color: #fff; }
+button:not(:disabled), select { cursor: pointer; }
+button.bg-slate-900 { background: #2563EB; }
+button.bg-slate-900:not(:disabled):hover { background: #1D4ED8; }
+main button.underline { color: #2563EB; }
+main table { background: #fff; border: 1px solid #E5E7EB; font-variant-numeric: tabular-nums; }
+main tr { border-color: #E5E7EB; }
+main thead th { background: #F1F5F9; }
+main th, main td { padding: 0.5rem; }
