@@ -13,7 +13,7 @@ export default function Receivables() {
   useEffect(run, []);
   return (
     <div className="space-y-3"><h2 className="text-xl font-semibold">Receivables (who owes what)</h2>
-      <div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input aria-label="As of" title="As of" type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} />
         <button className="rounded-md bg-slate-900 px-4 py-2 text-white" onClick={run}>Show</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       {r && <>
