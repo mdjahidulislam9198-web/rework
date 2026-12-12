@@ -72,7 +72,9 @@ function Adjust() {
   const [list, setList] = useState<P[]>([]); const [pid, setPid] = useState(''); const [qty, setQty] = useState(''); const [cost, setCost] = useState('');
   const [reason, setReason] = useState('DAMAGED'); const [note, setNote] = useState(''); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const key = useRef(crypto.randomUUID());               // one key per attempt: a retry after a network failure cannot double-post
+  const [busy, setBusy] = useState(false);
   useEffect(() => { call<P[]>('listProducts', {}).then(setList); }, []);
+  useEffect(() => { key.current = crypto.randomUUID(); }, [pid, qty, cost, reason, note]);   // changed input = new request
   const p = list.find(x => x.productId === pid), q = parseQty(qty, true);
   const needCost = !!p && q !== null && q > 0 && (p.qty === 0 || !p.value);
 
@@ -81,11 +83,13 @@ function Adjust() {
     if (!p || q === null || q === 0) return setErr('Choose a product and enter a quantity such as -3 or 2.5.');
     const unitCost = needCost ? parseBdt(cost) : undefined;
     if (needCost && !unitCost) return setErr('Enter the unit cost in ৳.');
+    setBusy(true);
     try {
       const r = await call<{ adjustmentId: string; totalValueChange: number }>('adjustStock', { reasonCode: reason, reasonNote: note, items: [{ productId: pid, qtyChange: q, unitCost }] }, key.current);
       setMsg(`Posted ${r.adjustmentId}. Stock value changed by ${bdt(r.totalValueChange)}.`); setQty(''); setCost(''); setNote('');
       key.current = crypto.randomUUID(); call<P[]>('listProducts', {}).then(setList);
     } catch (x: any) { setErr(x.message); if (!(x instanceof ApiError) || x.code !== 'NETWORK') key.current = crypto.randomUUID(); }
+    finally { setBusy(false); }
   }
   return (
     <form onSubmit={submit} className="max-w-md space-y-3">
@@ -95,7 +99,7 @@ function Adjust() {
       {needCost && <input className={box + ' w-full'} placeholder={`Unit cost ৳ (no stock to average from)`} inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} />}
       <select className={box + ' w-full'} value={reason} onChange={e => setReason(e.target.value)}>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <textarea className={box + ' w-full'} placeholder="Explain what happened (required, 5+ characters)" value={note} onChange={e => setNote(e.target.value)} required minLength={5} />
-      <button className={btn}>Post adjustment</button>
+      <button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Post adjustment'}</button>
     </form>
   );
 }
