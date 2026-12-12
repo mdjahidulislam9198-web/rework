@@ -10,8 +10,8 @@ function Report() {
   const run = () => { setErr(''); call('vendorPayables', { from: from || undefined, to: to || undefined, vendorId: vid || undefined }).then(setR).catch((e: any) => setErr(e.message)); };
   useEffect(() => { call<any[]>('listVendors', {}).then(setVendors); run(); }, []);
   return (
-    <div className="space-y-3"><div className="flex flex-wrap items-center gap-2"><select className={box} value={vid} onChange={e => setVid(e.target.value)}><option value="">All vendors</option>{vendors.map(v => <option key={v.vendorId} value={v.vendorId}>{v.name}</option>)}</select>
-      <input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
+    <div className="space-y-3"><div className="flex flex-wrap items-center gap-2"><label className="flex flex-col text-sm font-medium">Vendor<select className={box} value={vid} onChange={e => setVid(e.target.value)}><option value="">All vendors</option>{vendors.map(v => <option key={v.vendorId} value={v.vendorId}>{v.name}</option>)}</select></label>
+      <input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       {r && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Vendor</th><th className="text-right">Total purchases</th><th className="text-right">Total paid</th><th className="text-right">Outstanding</th></tr></thead>
         <tbody>{r.rows.map((x: any) => <tr key={x.vendorId} className="border-b"><td className="p-2">{x.name}</td><td className="text-right">{bdt(x.totalPurchases)}</td><td className="text-right">{bdt(x.totalPaid)}</td><td className="text-right font-medium">{bdt(x.outstanding)}</td></tr>)}</tbody>
@@ -27,7 +27,7 @@ function Aging() {
   const run = () => { setErr(''); call('payablesAging', asOf ? { asOf } : {}).then(setR).catch((e: any) => setErr(e.message)); };
   useEffect(run, []);
   return (
-    <div className="space-y-3"><div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
+    <div className="space-y-3"><div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input aria-label="As of" title="As of" type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       {r && <><p className="text-sm">We owe <b>{bdt(r.total)}</b> as of {r.asOf}. Accounts Payable in the ledger: {bdt(r.ledgerValue)} <span className={r.matches ? 'text-green-700' : 'font-semibold text-red-700'}>{r.matches ? '✓ matches' : '✗ DIFFERS: run Check books'}</span></p>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Vendor</th>{r.labels.map((l: string) => <th key={l} className="text-right">{l}</th>)}<th className="text-right">Total</th></tr></thead>
