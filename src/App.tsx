@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth';
+import NavBar from './components/NavBar';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Users from './pages/Users';
@@ -24,34 +25,22 @@ function Countdown() {
     tick(); const id = setInterval(tick, 1000); return () => clearInterval(id);
   }, [user]);
   const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60);
-  return <span className="text-xs text-slate-500">Session ends in {h}h {m}m</span>;
+  return <span className="text-xs text-slate-300">Session ends in {h}h {m}m</span>;
 }
 
-// ═══ App layout: top bar + page area. CUSTOMIZE: add menu links here as modules arrive ═══
+// ═══ App layout: top bar + page area. CUSTOMIZE: add menu links in components/NavBar.tsx ═══
 function Layout() {
   const { user, logout } = useAuth();
-  const link = ({ isActive }: { isActive: boolean }) => 'rounded px-3 py-1 ' + (isActive ? 'bg-slate-900 text-white' : 'hover:bg-slate-200');
   return (
-    <div className="mx-auto max-w-5xl px-4">
-      <header className="flex flex-wrap items-center justify-between gap-2 py-3">
-        <nav className="flex gap-1">
-          <NavLink to="/" end className={link}>Dashboard</NavLink>
-          <NavLink to="/sell" className={link}>Sell</NavLink>
-          <NavLink to="/sales" className={link}>Sales</NavLink>
-          <NavLink to="/customers" className={link}>Customers</NavLink>
-          <NavLink to="/inventory" className={link}>Inventory</NavLink>
-          {user?.role === 'ADMIN' && <NavLink to="/purchases" className={link}>Purchases</NavLink>}
-          {user?.role === 'ADMIN' && <NavLink to="/vendors" className={link}>Vendors</NavLink>}
-          {user?.role === 'ADMIN' && <NavLink to="/receivables" className={link}>Receivables</NavLink>}
-          {user?.role === 'ADMIN' && <NavLink to="/payables" className={link}>Payables</NavLink>}
-          {user?.role === 'ADMIN' && <NavLink to="/users" className={link}>Users</NavLink>}
-          {user?.role === 'ADMIN' && <NavLink to="/settings" className={link}>Settings</NavLink>}
-          <NavLink to="/account" className={link}>Account</NavLink>
-        </nav>
-        <div className="flex items-center gap-3"><Countdown /><span className="text-sm">{user?.username}</span>
-          <button className="text-sm underline" onClick={logout}>Sign out</button></div>
+    <div className="min-h-screen">
+      <header className="bg-[#172B4D] text-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <NavBar admin={user?.role === 'ADMIN'} />
+          <div className="flex flex-wrap items-center gap-3"><Countdown /><span className="text-sm">{user?.username}</span>
+            <button className="text-sm underline" onClick={logout}>Sign out</button></div>
+        </div>
       </header>
-      <main className="py-4"><Outlet /></main>
+      <main className="mx-auto max-w-7xl px-4 py-6"><Outlet /></main>
     </div>
   );
 }
