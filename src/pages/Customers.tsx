@@ -33,6 +33,7 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
   const [d, setD] = useState<any>(null); const [methods, setMethods] = useState<Method[]>([]); const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
   const [mode, setMode] = useState<'AUTO' | 'MANUAL'>('AUTO'); const [alloc, setAlloc] = useState<Record<string, string>>({}); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const key = useRef(crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
   const load = () => call('getCustomer', { customerId: id }).then(setD).catch((e: any) => setErr(e.message));
   useEffect(() => { setD(null); setMsg(''); load(); call<Method[]>('listPaymentMethods', {}).then(m => { setMethods(m); setPays([emptyLine(m[0]?.code)]); }); }, [id]);
   useEffect(() => { key.current = crypto.randomUUID(); }, [pays, mode, alloc]);
@@ -43,8 +44,10 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
     const pp = toPayload(pays); if (!pp.ok) return setErr(pp.error); if (!pp.total) return setErr('Enter the amount received.');
     const body: any = { customerId: id, lines: pp.lines, mode };
     if (mode === 'MANUAL') body.allocations = Object.entries(alloc).filter(([, v]) => v.trim()).map(([billId, v]) => ({ billId, amount: parseBdt(v) }));
+    setBusy(true);
     try { const r: any = await call('receivePayment', body, key.current); setMsg(`Received ${bdt(r.total)} (${r.paymentId}).`); setAlloc({}); setPays([emptyLine(methods[0]?.code)]); load(); onChange(); }
     catch (x: any) { setErr(x.message); }
+    finally { setBusy(false); }
   }
   async function reverse(txnId: string) {
     const reason = window.prompt('Reason for reversing this receipt (required):'); if (!reason) return;
@@ -58,7 +61,7 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
       {!!d.openBills.length && <form onSubmit={receive} className="space-y-3 rounded-md bg-slate-50 p-3"><h4 className="font-medium">Receive payment</h4>
         <PayLines methods={methods} lines={pays} onChange={setPays} />
         <div className="text-sm"><label><input type="radio" checked={mode === 'AUTO'} onChange={() => setMode('AUTO')} /> Oldest invoice first</label>{' '}<label className="ml-4"><input type="radio" checked={mode === 'MANUAL'} onChange={() => setMode('MANUAL')} /> I choose the invoices</label></div>
-        <button className={btn}>Receive</button></form>}
+        <button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Receive'}</button></form>}
       <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Open invoice</th><th>Date</th><th>Due</th><th>Total</th><th>Outstanding</th>{mode === 'MANUAL' && <th>Pay ৳</th>}</tr></thead>
         <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td>{bdt(b.total)}</td><td>{bdt(b.open)}</td>
           {mode === 'MANUAL' && <td><input className={box + ' w-24'} inputMode="decimal" value={alloc[b.billId] || ''} onChange={e => setAlloc({ ...alloc, [b.billId]: e.target.value })} /></td>}</tr>)}</tbody></table>
@@ -94,6 +97,6 @@ export default function Customers() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Customer</th><th>Phone</th><th>Owes</th></tr></thead>
           <tbody>{list.map(c => <tr key={c.customerId} className={'cursor-pointer border-b hover:bg-slate-100 ' + (sel === c.customerId ? 'bg-slate-100' : '')} onClick={() => setSel(c.customerId)}><td className="p-2">{c.name}</td><td>{c.phone}</td><td>{c.outstanding ? bdt(c.outstanding) : '-'}</td></tr>)}</tbody></table></div>
-        {sel && <Detail id={sel} admin={admin} onChange={load} />}</div></div>
+        {sel && <Detail key={sel} id={sel} admin={admin} onChange={load} />}</div></div>
   );
 }
