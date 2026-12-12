@@ -25,8 +25,9 @@ function NewPurchase() {
   }
   useEffect(() => {
     key.current = crypto.randomUUID(); setQuote(null); if (!cart.length) return; const b = payload(); if (!b) return;
-    const t = setTimeout(() => { call('quotePurchase', b).then(r => { setQuote(r); setErr(''); }).catch((e: any) => setErr(e.message + (/Unknown action/.test(e.message) ? ' The backend is out of date: replace the Code file and deploy a new version.' : ''))); }, 400);
-    return () => clearTimeout(t);
+    let stale = false;   // ignore a reply that arrives after the bill has changed
+    const t = setTimeout(() => { call('quotePurchase', b).then(r => { if (stale) return; setQuote(r); setErr(''); }).catch((e: any) => !stale && setErr(e.message + (/Unknown action/.test(e.message) ? ' The backend is out of date: replace the Code file and deploy a new version.' : ''))); }, 400);
+    return () => { stale = true; clearTimeout(t); };
   }, [cart, vid, date]);
   useEffect(() => { key.current = crypto.randomUUID(); }, [pays, due, supplierNo]);
 
