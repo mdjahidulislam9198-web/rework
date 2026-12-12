@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, call } from '../api/client';
+import { ask } from '../lib/ui';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
 
@@ -77,7 +78,7 @@ function History() {
   const [list, setList] = useState<any[]>([]); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [d, setD] = useState<any>(null); const [err, setErr] = useState('');
   const load = () => call<any[]>('listPurchases', { search, from: from || undefined, to: to || undefined }).then(setList).catch(e => setErr(e.message));
   useEffect(() => { load(); }, [search, from, to]);
-  async function reverse() { const reason = window.prompt('Reason for reversing this purchase (required):'); if (!reason) return; try { await call('reverseDocument', { txnId: d.purchase.txnId, reason }); setD(null); load(); } catch (e: any) { setErr(e.message); } }
+  async function reverse() { const reason = await ask('Reason for reversing this purchase (required):'); if (!reason) return; try { await call('reverseDocument', { txnId: d.purchase.txnId, reason }); setD(null); load(); } catch (e: any) { setErr(e.message); } }
   return (
     <div className="space-y-3">{err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <div className="flex flex-wrap gap-2"><input aria-label="Search bill or vendor" className={box} placeholder="Search bill or vendor" value={search} onChange={e => setSearch(e.target.value)} /><input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
