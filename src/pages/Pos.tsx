@@ -3,6 +3,7 @@ import { ApiError, call } from '../api/client';
 import { useAuth } from '../auth';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
+import { notWhole } from '../lib/units';
 import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
 
 type Prod = { productId: string; sku: string; name: string; unit: string; category?: string; sellingPrice: number; qty: number; purchasePrice?: number };
@@ -29,7 +30,7 @@ export default function Pos() {
   function payload(): any | null {
     const items: any[] = [];
     for (const l of cart) {
-      const qty = parseQty(l.qty); if (!qty) return null;
+      const qty = parseQty(l.qty); if (!qty || notWhole(l.p.unit, qty)) return null;
       const disc = l.disc.trim() ? parseBdt(l.disc) : 0; if (disc === null) return null;
       const it: any = { productId: l.p.productId, qty }; if (disc) it.discount = disc;
       if (admin) { const pr = parseBdt(l.price); if (pr === null) return null; if (pr !== l.p.sellingPrice) it.unitPrice = pr; }   // only an Admin may change a price
@@ -103,7 +104,7 @@ export default function Pos() {
           {!cart.length && <p className="text-sm text-slate-500">Choose a product to start the bill.</p>}
           <div className="min-h-0 flex-1 overflow-y-auto">
           {!pay && cart.map((l, i) => { const lt = quote?.lines?.[i]?.lineGross, id = l.p.productId, cost = l.p.purchasePrice || 0;
-            const warn = [(parseQty(l.qty) || 0) > l.p.qty && 'More than stock (' + qtyFmt(l.p.qty) + ')', admin && cost > 0 && (parseBdt(l.price) ?? 0) < cost && 'Price is below purchase price', lineEst(l) < 0 && 'Discount is more than the line'].filter(Boolean).join(' · ');
+            const warn = [notWhole(l.p.unit, parseQty(l.qty)) && l.p.unit + ' must be a whole number', (parseQty(l.qty) || 0) > l.p.qty && 'More than stock (' + qtyFmt(l.p.qty) + ')', admin && cost > 0 && (parseBdt(l.price) ?? 0) < cost && 'Price is below purchase price', lineEst(l) < 0 && 'Discount is more than the line'].filter(Boolean).join(' · ');
             return (
             <div key={id} id={'line-' + id} className="border-b border-sky-100 py-2 text-sm">
               <div className="flex justify-between gap-2"><button type="button" className="text-left font-medium" aria-expanded={openId === id} onClick={() => setOpenId(openId === id ? '' : id)}>{i + 1}. {l.p.name} {openId === id ? '▴' : '▾'}</button><b>{bdt(lt === undefined ? lineEst(l) : lt)}</b></div>
