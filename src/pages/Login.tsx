@@ -30,10 +30,10 @@ export default function Login() {
       <h1 className="text-2xl font-semibold">Electrical Store</h1>
       <p className="mb-6 text-slate-600">{mode === 'login' ? 'Sign in to continue.' : 'Activate your account with the setup code from your Admin.'}</p>
       <form onSubmit={submit} className="space-y-3">
-        <input className={field} placeholder="Username" autoCapitalize="none" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
-        {mode === 'activate' && <input className={field} placeholder="Setup code (XXXX-XXXX-XXXX)" autoCapitalize="characters" value={code} onChange={e => setCode(e.target.value)} required />}
-        <input className={field} type="password" placeholder={mode === 'login' ? 'Password' : 'Choose a password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={e => setPassword(e.target.value)} required />
-        {mode === 'activate' && <input className={field} type="password" placeholder="Repeat password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required />}
+        <label className="flex flex-col text-sm font-medium">Username *<input className={field} autoCapitalize="none" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required /></label>
+        {mode === 'activate' && <label className="flex flex-col text-sm font-medium">Setup code (XXXX-XXXX-XXXX) *<input className={field} autoCapitalize="characters" value={code} onChange={e => setCode(e.target.value)} required /></label>}
+        <label className="flex flex-col text-sm font-medium">{mode === 'login' ? 'Password' : 'Choose a password'}<input className={field} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={e => setPassword(e.target.value)} required /></label>
+        {mode === 'activate' && <label className="flex flex-col text-sm font-medium">Repeat password *<input className={field} type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required /></label>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <button disabled={busy} className="w-full rounded-md bg-slate-900 px-3 py-2 text-white disabled:opacity-60">
           {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Activate and sign in'}
