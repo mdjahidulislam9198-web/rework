@@ -25,22 +25,20 @@ function Countdown() {
     tick(); const id = setInterval(tick, 1000); return () => clearInterval(id);
   }, [user]);
   const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60);
-  return <span className="text-xs text-slate-300">Session ends in {h}h {m}m</span>;
+  return <span className="text-xs text-slate-600">Session ends in {h}h {m}m</span>;
 }
 
 // ═══ App layout: top bar + page area. CUSTOMIZE: add menu links in components/NavBar.tsx ═══
 function Layout() {
   const { user, logout } = useAuth();
   return (
-    <div className="min-h-screen">
-      <header className="bg-[#172B4D] text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <NavBar admin={user?.role === 'ADMIN'} />
-          <div className="flex flex-wrap items-center gap-3"><Countdown /><span className="text-sm">{user?.username}</span>
-            <button className="text-sm underline" onClick={logout}>Sign out</button></div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-7xl px-4 py-6"><Outlet /></main>
+    <div className="min-h-screen lg:flex">
+      <header className="p-3 text-white lg:w-60 lg:shrink-0"><NavBar admin={user?.role === 'ADMIN'} /></header>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-b border-sky-200 bg-white px-4 py-2"><Countdown /><span className="text-sm">{user?.username}</span>
+          <button className="text-sm underline" onClick={logout}>Sign out</button></div>
+        <main className="mx-auto max-w-7xl px-4 py-6"><Outlet /></main>
+      </div>
     </div>
   );
 }
