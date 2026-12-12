@@ -1,6 +1,7 @@
 // ═══ API LAYER: the ONLY place the frontend talks to the backend ═══
 // Swap point: to move to Supabase later, re-implement call() and keep its signature.
 // Request format is the one proven by the connectivity test: POST, text/plain, no custom headers.
+import { toast } from '../lib/ui';
 export class ApiError extends Error {
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; }
@@ -16,6 +17,7 @@ let onAuthLost: () => void = () => {};
 export const setAuthLostHandler = (f: () => void) => { onAuthLost = f; };
 
 // requestKey: one per user action. If a write must be retried, pass the SAME key (duplicate protection).
+const SAVED: Record<string, string> = { createProduct: 'Product added', updateProduct: 'Product saved', createCustomer: 'Customer added', createVendor: 'Vendor added', createUser: 'User added', reverseDocument: 'Reversed', updateSettings: 'Settings saved' };
 export async function call<T = any>(action: string, payload: object = {}, requestKey: string = crypto.randomUUID()): Promise<T> {
   if (!API_URL) throw new ApiError('CONFIG', 'API address is not configured (VITE_API_URL).');
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 30000);
@@ -34,5 +36,7 @@ export async function call<T = any>(action: string, payload: object = {}, reques
     if (body.code === 'UNAUTHENTICATED' || body.code === 'SESSION_EXPIRED') { session.clear(); onAuthLost(); }
     throw new ApiError(body.code, body.message);
   }
+  if (SAVED[action]) toast(SAVED[action]);
   return body.data as T;
 }
+```[cite: 2]
