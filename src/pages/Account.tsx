@@ -29,9 +29,9 @@ export default function Account() {
   return (
     <form onSubmit={submit} className="max-w-sm space-y-3">
       <h2 className="text-xl font-semibold">Change password</h2>
-      <input className={field} type="password" placeholder="Current password" autoComplete="current-password" value={oldPw} onChange={e => setOld(e.target.value)} required />
-      <input className={field} type="password" placeholder="New password (10+ characters)" autoComplete="new-password" value={newPw} onChange={e => setNew(e.target.value)} required />
-      <input className={field} type="password" placeholder="Repeat new password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required />
+      <label className="flex flex-col text-sm font-medium">Current password *<input className={field} type="password" autoComplete="current-password" value={oldPw} onChange={e => setOld(e.target.value)} required /></label>
+      <label className="flex flex-col text-sm font-medium">New password (10+ characters) *<input className={field} type="password" autoComplete="new-password" value={newPw} onChange={e => setNew(e.target.value)} required /></label>
+      <label className="flex flex-col text-sm font-medium">Repeat new password *<input className={field} type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required /></label>
       {msg && <p role="alert" className={'text-sm ' + (msg.ok ? 'text-green-700' : 'text-red-700')}>{msg.text}</p>}
       <button disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-60">{busy ? 'Please wait…' : 'Change password'}</button>
     </form>
