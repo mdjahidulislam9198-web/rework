@@ -1,6 +1,8 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, call } from '../api/client';
 import { useAuth } from '../auth';
+import { downloadCsv } from '../lib/ui';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 
 type P = { productId: string; sku: string; name: string; category: string; brand: string; unit: string; sellingPrice: number; qty: number; minStock: number; low: boolean; isActive: boolean; purchasePrice?: number; value?: number; avgCost?: number };
@@ -10,8 +12,8 @@ const empty = { id: '', sku: '', name: '', category: '', brand: '', unit: 'pcs',
 
 // ═══ Tab 1: product list, search, low stock, add/edit (Admin) ═══
 function Products({ admin }: { admin: boolean }) {
-  const [list, setList] = useState<P[]>([]); const [search, setSearch] = useState(''); const [low, setLow] = useState(false); const [inactive, setInactive] = useState(false);
-  const [f, setF] = useState(empty); const [form, setForm] = useState(false); const [err, setErr] = useState('');
+  const [list, setList] = useState<P[]>([]); const [url] = useSearchParams(); const [search, setSearch] = useState(url.get('q') || ''); const [low, setLow] = useState(false); const [inactive, setInactive] = useState(false);
+  const [f, setF] = useState(empty); const [form, setForm] = useState(url.has('new')); const [err, setErr] = useState('');
   const load = () => call<P[]>('listProducts', { search, lowOnly: low, includeInactive: inactive }).then(setList).catch(e => setErr(e.message));
   useEffect(() => { load(); }, [search, low, inactive]);
   const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -55,7 +57,7 @@ function Products({ admin }: { admin: boolean }) {
         {admin && <label className="text-sm"><input type="checkbox" checked={inactive} onChange={e => setInactive(e.target.checked)} /> Show disabled</label>}
       </div>
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr className="border-b"><th className="p-2">Product</th><th className="text-right">Stock</th><th className="text-right">Selling</th>{admin && <><th className="text-right">Purchase</th><th className="text-right">Avg cost</th><th className="text-right">Value</th><th></th></>}</tr></thead>
+        <thead><tr className="border-b"><th className="p-2">Product</th><th className="text-right">Stock</th><th className="text-right">Selling</th>{admin && <><th className="text-right">Purchase price</th><th className="text-right">Avg cost</th><th className="text-right">Value</th><th></th></>}</tr></thead>
         <tbody>{list.map(p => (<tr key={p.productId} className={'border-b ' + (p.isActive ? '' : 'opacity-50')}>
           <td className="p-2">{p.name}<div className="text-slate-500">{p.sku}{p.category ? ' · ' + p.category : ''}{p.brand ? ' · ' + p.brand : ''}</div></td>
           <td className="text-right"><b>{qtyFmt(p.qty)}</b> <span className="text-slate-500">{p.unit}</span> {p.low && <span className="ml-1 rounded bg-red-100 px-1 text-red-800">Low</span>}</td>
@@ -112,15 +114,29 @@ function Valuation() {
   const [asOf, setAsOf] = useState(''); const [r, setR] = useState<R | null>(null); const [err, setErr] = useState('');
   const run = () => { setErr(''); call<R>('inventoryValuation', asOf ? { asOf } : {}).then(setR).catch(e => setErr(e.message)); };
   useEffect(run, []);
+  const [find, setFind] = useState(''); const [cat, setCat] = useState(''); const [sort, setSort] = useState<'name' | 'qty' | 'avgCost' | 'value' | 'sellingPrice'>('name');
+  const [cats, setCats] = useState<Record<string, string>>({});
+  useEffect(() => { call<P[]>('listProducts', {}).then(l => setCats(Object.fromEntries(l.map(x => [x.productId, x.category])))).catch(() => {}); }, []);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input aria-label="As of" title="As of" type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      {r && <>
-        <p className="text-sm">Total stock value <b>{bdt(r.totalValue)}</b> as of {r.asOf}. Ledger (Inventory account): {bdt(r.ledgerValue)}{' '}
-          <span className={r.matches ? 'text-green-700' : 'font-semibold text-red-700'}>{r.matches ? '✓ matches' : '✗ DIFFERS: run reconciliation'}</span></p>
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Product</th><th className="text-right">Qty</th><th className="text-right">Avg cost</th><th className="text-right">Value</th><th className="text-right">Selling</th><th className="text-right">Min</th></tr></thead>
-          <tbody>{r.rows.map(x => <tr key={x.productId} className="border-b"><td className="p-2">{x.name}<div className="text-slate-500">{x.sku}</div></td><td className="text-right">{qtyFmt(x.qty)} {x.unit} {x.low && <span className="rounded bg-red-100 px-1 text-red-800">Low</span>}</td><td className="text-right">{bdt(x.avgCost)}</td><td className="text-right">{bdt(x.value)}</td><td className="text-right">{bdt(x.sellingPrice)}</td><td className="text-right">{qtyFmt(x.minStock)}</td></tr>)}</tbody></table></div></>}
+      {r && (() => {
+        const catOf = (id: string) => cats[id] || 'Other', t = find.trim().toLowerCase();
+        const rows = r.rows.filter(x => (!cat || catOf(x.productId) === cat) && (x.name + ' ' + x.sku).toLowerCase().includes(t))
+          .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : b[sort] - a[sort]);
+        const profit = r.rows.reduce((n, x) => n + Math.round(x.qty * x.sellingPrice / 1000) - x.value, 0);
+        const head = (k: typeof sort, l: string) => <th className={k === 'name' ? '' : 'text-right'}><button type="button" onClick={() => setSort(k)}>{l}{sort === k ? ' ▾' : ''}</button></th>;
+        return <>
+          <div className="grid gap-3 sm:grid-cols-3">{[['Stock value', bdt(r.totalValue)], ['Low-stock products', String(r.rows.filter(x => x.low).length)], ['Possible profit at list price', bdt(profit)]].map(([l, v]) =>
+            <div key={l} className="rounded-lg border border-sky-200 bg-white p-3"><div className="text-sm text-slate-500">{l}</div><div className="text-xl font-semibold">{v}</div></div>)}</div>
+          <p className="text-sm">As of {r.asOf}. Ledger (Inventory account): {bdt(r.ledgerValue)} <span className={r.matches ? 'text-green-700' : 'font-semibold text-red-700'}>{r.matches ? '✓ matches' : '✗ DIFFERS: run reconciliation'}</span></p>
+          <div className="flex flex-wrap items-center gap-2"><input aria-label="Search valuation" placeholder="Search name or code" className={box} value={find} onChange={e => setFind(e.target.value)} />
+            <select aria-label="Category" className={box} value={cat} onChange={e => setCat(e.target.value)}><option value="">All categories</option>{Array.from(new Set(r.rows.map(x => catOf(x.productId)))).sort().map(c => <option key={c}>{c}</option>)}</select>
+            <button type="button" className="underline" onClick={() => downloadCsv('valuation-' + r.asOf + '.csv', [['SKU', 'Product', 'Category', 'Qty', 'Unit', 'Avg cost', 'Value', 'Selling'], ...rows.map(x => [x.sku, x.name, catOf(x.productId), x.qty / 1000, x.unit, x.avgCost / 100, x.value / 100, x.sellingPrice / 100])])}>Download CSV</button></div>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b">{head('name', 'Product')}{head('qty', 'Qty')}{head('avgCost', 'Avg cost')}{head('value', 'Value')}{head('sellingPrice', 'Selling')}<th className="text-right">Min</th></tr></thead>
+            <tbody>{rows.map(x => <tr key={x.productId} className="border-b"><td>{x.name}<div className="text-slate-500">{x.sku}</div></td><td className="text-right">{qtyFmt(x.qty)} {x.unit} {x.low && <span className="rounded bg-red-100 px-1 text-red-800">Low</span>}</td><td className="text-right">{bdt(x.avgCost)}</td><td className="text-right">{bdt(x.value)}</td><td className="text-right">{bdt(x.sellingPrice)}</td><td className="text-right">{qtyFmt(x.minStock)}</td></tr>)}</tbody></table></div></>;
+      })()}
     </div>
   );
 }
