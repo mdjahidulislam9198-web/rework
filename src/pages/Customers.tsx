@@ -17,7 +17,7 @@ function Statement({ id }: { id: string }) {
   useEffect(() => { setS(null); }, [id]);
   return (
     <div className="space-y-2 rounded-md border border-slate-200 p-3"><h4 className="font-medium">Statement</h4>
-      <div className="flex flex-wrap items-center gap-2 text-sm"><input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /> to <input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2 text-sm"><input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /> to <input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} />
         <button className={btn} onClick={show}>Show</button>{s && <button className="underline disabled:opacity-50" disabled={busy} onClick={pdf}>{busy ? 'Preparing…' : 'Download PDF'}</button>}</div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       {s && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-1">Date</th><th>Description</th><th className="text-right">Charges</th><th className="text-right">Payments</th><th className="text-right">Balance</th></tr></thead>
@@ -62,8 +62,8 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
         <PayLines methods={methods} lines={pays} onChange={setPays} />
         <div className="text-sm"><label><input type="radio" checked={mode === 'AUTO'} onChange={() => setMode('AUTO')} /> Oldest invoice first</label>{' '}<label className="ml-4"><input type="radio" checked={mode === 'MANUAL'} onChange={() => setMode('MANUAL')} /> I choose the invoices</label></div>
         <button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Receive'}</button></form>}
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Open invoice</th><th>Date</th><th>Due</th><th>Total</th><th>Outstanding</th>{mode === 'MANUAL' && <th>Pay ৳</th>}</tr></thead>
-        <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td>{bdt(b.total)}</td><td>{bdt(b.open)}</td>
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Open invoice</th><th>Date</th><th>Due</th><th className="text-right">Total</th><th className="text-right">Outstanding</th>{mode === 'MANUAL' && <th>Pay ৳</th>}</tr></thead>
+        <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td className="text-right">{bdt(b.total)}</td><td className="text-right">{bdt(b.open)}</td>
           {mode === 'MANUAL' && <td><input className={box + ' w-24'} inputMode="decimal" value={alloc[b.billId] || ''} onChange={e => setAlloc({ ...alloc, [b.billId]: e.target.value })} /></td>}</tr>)}</tbody></table>
         {!d.openBills.length && <p className="p-2 text-slate-500">No open invoices.</p>}</div>
       <Statement id={id} />
@@ -75,6 +75,7 @@ function Detail({ id, admin, onChange }: { id: string; admin: boolean; onChange:
 }
 
 export default function Customers() {
+  const [show, setShow] = useState(false);
   const admin = useAuth().user?.role === 'ADMIN';
   const [list, setList] = useState<C[]>([]); const [search, setSearch] = useState(''); const [sel, setSel] = useState(''); const [err, setErr] = useState('');
   const [f, setF] = useState({ name: '', phone: '', address: '', days: '' });
@@ -89,14 +90,15 @@ export default function Customers() {
   return (
     <div className="space-y-4"><h2 className="text-xl font-semibold">Customers</h2>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <form onSubmit={add} className="flex flex-wrap gap-2 rounded-md border border-slate-200 bg-white p-3">
-        <input className={box} placeholder="Name" value={f.name} onChange={set('name')} required /><input className={box} placeholder="Phone (01XXXXXXXXX)" value={f.phone} onChange={set('phone')} />
-        <input className={box} placeholder="Address" value={f.address} onChange={set('address')} /><input className={box + ' w-32'} placeholder="Credit days" inputMode="numeric" value={f.days} onChange={set('days')} />
-        <button className={btn}>Add customer</button></form>
-      <input className={box} placeholder="Search name or phone" value={search} onChange={e => setSearch(e.target.value)} />
+      {!show && <button type="button" className="rounded-md bg-slate-900 px-4 py-2 text-white" onClick={() => setShow(true)}>+ Add customer</button>}
+      {show && <form onSubmit={add} className="flex flex-wrap gap-2 rounded-md border border-slate-200 bg-white p-3">
+        <label className="flex flex-col text-sm font-medium">Name *<input className={box} value={f.name} onChange={set('name')} required /></label><label className="flex flex-col text-sm font-medium">Phone (01XXXXXXXXX)<input className={box} value={f.phone} onChange={set('phone')} /></label>
+        <label className="flex flex-col text-sm font-medium">Address<input className={box} value={f.address} onChange={set('address')} /></label><label className="flex flex-col text-sm font-medium">Credit days<input className={box + ' w-32'} inputMode="numeric" value={f.days} onChange={set('days')} /></label>
+        <button className={btn + ' self-end'}>Add customer</button> <button type="button" className="self-end py-2 underline" onClick={() => setShow(false)}>Close</button></form>}
+      <input aria-label="Search name or phone" className={box} placeholder="Search name or phone" value={search} onChange={e => setSearch(e.target.value)} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Customer</th><th>Phone</th><th>Owes</th></tr></thead>
-          <tbody>{list.map(c => <tr key={c.customerId} className={'cursor-pointer border-b hover:bg-slate-100 ' + (sel === c.customerId ? 'bg-slate-100' : '')} onClick={() => setSel(c.customerId)}><td className="p-2">{c.name}</td><td>{c.phone}</td><td>{c.outstanding ? bdt(c.outstanding) : '-'}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Customer</th><th>Phone</th><th className="text-right">Owes</th></tr></thead>
+          <tbody>{list.map(c => <tr key={c.customerId} className={'cursor-pointer border-b hover:bg-slate-100 ' + (sel === c.customerId ? 'bg-slate-100' : '')} onClick={() => setSel(c.customerId)}><td className="p-2">{c.name}</td><td>{c.phone}</td><td className="text-right">{c.outstanding ? bdt(c.outstanding) : '-'}</td></tr>)}</tbody></table></div>
         {sel && <Detail key={sel} id={sel} admin={admin} onChange={load} />}</div></div>
   );
 }
