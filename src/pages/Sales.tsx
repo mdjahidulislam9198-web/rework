@@ -26,16 +26,16 @@ export default function Sales() {
   return (
     <div className="space-y-4"><h2 className="text-xl font-semibold">Sales</h2>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <div className="flex flex-wrap gap-2"><input className={box} placeholder="Search invoice or customer" value={search} onChange={e => setSearch(e.target.value)} />
-        <input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
+      <div className="flex flex-wrap gap-2"><input aria-label="Search invoice or customer" className={box} placeholder="Search invoice or customer" value={search} onChange={e => setSearch(e.target.value)} />
+        <input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Status</th></tr></thead>
-          <tbody>{list.map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}</td><td>{s.date}</td><td>{s.customerName}</td><td>{bdt(s.total)}</td>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Invoice</th><th>Date</th><th>Customer</th><th className="text-right">Total</th><th>Status</th></tr></thead>
+          <tbody>{list.map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}</td><td>{s.date}</td><td>{s.customerName}</td><td className="text-right">{bdt(s.total)}</td>
             <td><span className={'rounded px-1 ' + (badge[s.payStatus] || '')}>{s.payStatus}</span></td></tr>)}</tbody></table>
           {!list.length && <p className="p-3 text-slate-500">No sales found.</p>}</div>
         {d && <div className="space-y-3 rounded-md border border-slate-200 bg-white p-4">
           <div><h3 className="text-lg font-semibold">{d.sale.invoiceNo}</h3><p className="text-sm text-slate-600">{d.sale.date} · {d.sale.customer?.name} · due {d.sale.dueDate}</p></div>
-          <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td>{qtyFmt(i.qty)} × {bdt(i.unitPrice)}</td><td className="text-right">{bdt(i.lineGross)}</td></tr>)}</tbody></table>
+          <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitPrice)}</td><td className="text-right">{bdt(i.lineGross)}</td></tr>)}</tbody></table>
           <div className="text-sm">{d.sale.vatTotal > 0 && <div>VAT {bdt(d.sale.vatTotal)}</div>}{d.sale.discount > 0 && <div>Discount {bdt(d.sale.discount)}</div>}
             <div><b>Total {bdt(d.sale.total)}</b> · Paid {bdt(d.sale.paid)} · Due {bdt(d.sale.due)}</div>
             {admin && d.sale.cogsTotal !== undefined && <div className="text-slate-500">Cost {bdt(d.sale.cogsTotal)} · Profit {bdt(d.sale.netTotal - d.sale.cogsTotal)}</div>}</div>
