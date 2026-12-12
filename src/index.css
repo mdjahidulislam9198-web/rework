@@ -1,15 +1,19 @@
 @import "tailwindcss";
 
+/* ═══ Brand colours: change them HERE and the top bar, menu, buttons and links all follow. ═══ */
+@theme {
+  --color-brand: #075985;        /* top bar */
+  --color-accent: #0369A1;       /* buttons, links, active menu item */
+  --color-accent-dark: #075985;  /* button hover */
+}
+
 /* ═══ Sky blue theme. These rules are outside Tailwind's layers, so they override the classes used in the pages. ═══ */
 body { background: #F0F9FF; color: #263238; font-family: "Segoe UI", system-ui, Roboto, Arial, sans-serif; }
 h2 { color: #0C4A6E; }
-header { background: #075985 !important; }
-header nav .bg-\[\#2563EB\] { background: #E0F2FE; color: #0C4A6E; font-weight: 600; }
-header nav .text-\[\#2563EB\] { color: #0369A1; }
 main input:not([type="checkbox"], [type="radio"]), main select, main textarea { background: #fff; }
 input:disabled { background: #F0F9FF !important; color: #64748b; }
 :focus-visible { outline: 2px solid #0284C7; outline-offset: 2px; }
-header :focus-visible { outline-color: #fff; }
+.topbar :focus-visible { outline-color: #fff; }   /* the dark top bar needs a white focus ring */
 button:not(:disabled), select { cursor: pointer; }
 button.bg-slate-900 { background: #0369A1; }
 button.bg-slate-900:not(:disabled):hover { background: #075985; }
@@ -17,5 +21,6 @@ main button.underline { color: #0369A1; }
 main table { background: #fff; border: 1px solid #BAE6FD; font-variant-numeric: tabular-nums; }
 main tr { border-color: #E0F2FE; }
 main thead th { background: #E0F2FE; }
-main th, main td { padding: 0.5rem; }
+main th, main td { padding: 0.6rem 0.75rem; }
+main tbody tr:hover { background: #F0F9FF; }
 main th.text-right { text-align: right; }
