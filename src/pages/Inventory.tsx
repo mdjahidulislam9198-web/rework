@@ -11,7 +11,7 @@ const empty = { id: '', sku: '', name: '', category: '', brand: '', unit: 'pcs',
 // ═══ Tab 1: product list, search, low stock, add/edit (Admin) ═══
 function Products({ admin }: { admin: boolean }) {
   const [list, setList] = useState<P[]>([]); const [search, setSearch] = useState(''); const [low, setLow] = useState(false); const [inactive, setInactive] = useState(false);
-  const [f, setF] = useState(empty); const [err, setErr] = useState('');
+  const [f, setF] = useState(empty); const [form, setForm] = useState(false); const [err, setErr] = useState('');
   const load = () => call<P[]>('listProducts', { search, lowOnly: low, includeInactive: inactive }).then(setList).catch(e => setErr(e.message));
   useEffect(() => { load(); }, [search, low, inactive]);
   const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -24,41 +24,43 @@ function Products({ admin }: { admin: boolean }) {
     try {
       const body = { sku: f.sku, name: f.name, category: f.category, brand: f.brand, unit: f.unit, sellingPrice: selling, purchasePrice: purchase, minStock: min };
       await call(f.id ? 'updateProduct' : 'createProduct', f.id ? { productId: f.id, ...body } : body);
-      setF(empty); load();
+      setF(empty); setForm(false); load();
     } catch (x: any) { setErr(x.message); }
   }
-  const edit = (p: P) => setF({ id: p.productId, sku: p.sku, name: p.name, category: p.category, brand: p.brand, unit: p.unit, purchase: ((p.purchasePrice || 0) / 100).toFixed(2), selling: (p.sellingPrice / 100).toFixed(2), min: String(p.minStock / 1000) });
+  const close = () => { setF(empty); setForm(false); setErr(''); };
+  const edit = (p: P) => { setForm(true); window.scrollTo(0, 0); setF({ id: p.productId, sku: p.sku, name: p.name, category: p.category, brand: p.brand, unit: p.unit, purchase: ((p.purchasePrice || 0) / 100).toFixed(2), selling: (p.sellingPrice / 100).toFixed(2), min: String(p.minStock / 1000) }); };
   const toggle = (p: P) => call('setProductActive', { productId: p.productId, isActive: !p.isActive }).then(load).catch(x => setErr(x.message));
 
   return (
     <div className="space-y-4">
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      {admin && <form onSubmit={save} className="grid grid-cols-2 gap-2 rounded-md border border-slate-200 bg-white p-3 sm:grid-cols-4">
+      {admin && !form && <button type="button" className={btn} onClick={() => setForm(true)}>+ Add product</button>}
+      {admin && form && <form onSubmit={save} className="grid grid-cols-2 gap-2 rounded-md border border-slate-200 bg-white p-3 sm:grid-cols-4">
         <h3 className="col-span-full font-medium">{f.id ? 'Edit product' : 'Add product'}</h3>
-        <p className="col-span-full text-xs text-slate-500">Stock quantity is not typed here. It comes from purchases (Phase 4) or opening balances (Phase 5). Use the Adjust stock tab only to correct damaged, lost or miscounted items.</p>
-        <input className={box} placeholder="SKU / code" value={f.sku} onChange={set('sku')} required />
-        <input className={box + ' col-span-1 sm:col-span-2'} placeholder="Name" value={f.name} onChange={set('name')} required />
-        <div><label className="block text-xs text-slate-500">Unit of measure (a word, not a quantity)</label><input className={box + ' w-full'} list="units" placeholder="pcs, m, kg, box" value={f.unit} onChange={set('unit')} required />
+        <p className="col-span-full text-xs text-slate-500">* Required. Stock updates through purchases and opening balances. Use Adjust stock only for corrections.</p>
+        <label className="text-sm font-medium">SKU / code *<input className={box + ' w-full'} value={f.sku} onChange={set('sku')} required /></label>
+        <label className="text-sm font-medium sm:col-span-2">Name *<input className={box + ' w-full'} value={f.name} onChange={set('name')} required /></label>
+        <div><label htmlFor="unit" className="block text-sm font-medium">Unit (e.g. pcs, m, kg) *</label><label className="flex flex-col text-sm font-medium">pcs, m, kg, box *<input id="unit" className={box + ' w-full'} list="units" value={f.unit} onChange={set('unit')} required /></label>
           <datalist id="units">{['pcs', 'm', 'ft', 'kg', 'box', 'roll', 'set', 'pair', 'pack', 'ltr'].map(u => <option key={u} value={u} />)}</datalist></div>
-        <input className={box} placeholder="Category" value={f.category} onChange={set('category')} />
-        <input className={box} placeholder="Brand" value={f.brand} onChange={set('brand')} />
-        <input className={box} placeholder="Purchase price ৳" inputMode="decimal" value={f.purchase} onChange={set('purchase')} />
-        <input className={box} placeholder="Selling price ৳" inputMode="decimal" value={f.selling} onChange={set('selling')} required />
-        <input className={box} placeholder="Minimum stock" inputMode="decimal" value={f.min} onChange={set('min')} />
-        <div className="col-span-full flex gap-2"><button className={btn}>{f.id ? 'Save changes' : 'Add product'}</button>{f.id && <button type="button" className="underline" onClick={() => setF(empty)}>Cancel</button>}</div>
+        <label className="text-sm font-medium">Category<input className={box + ' w-full'} value={f.category} onChange={set('category')} /></label>
+        <label className="text-sm font-medium">Brand<input className={box + ' w-full'} value={f.brand} onChange={set('brand')} /></label>
+        <label className="text-sm font-medium">Purchase price ৳<input className={box + ' w-full'} inputMode="decimal" value={f.purchase} onChange={set('purchase')} /></label>
+        <label className="text-sm font-medium">Selling price ৳ *<input className={box + ' w-full'} inputMode="decimal" value={f.selling} onChange={set('selling')} required /></label>
+        <label className="text-sm font-medium">Minimum stock<input className={box + ' w-full'} inputMode="decimal" value={f.min} onChange={set('min')} /></label>
+        <div className="col-span-full flex gap-2"><button className={btn}>{f.id ? 'Save changes' : 'Add product'}</button><button type="button" className="underline" onClick={close}>Cancel</button></div>
       </form>}
       <div className="flex flex-wrap items-center gap-3">
-        <input className={box} placeholder="Search name or code" value={search} onChange={e => setSearch(e.target.value)} />
+        <input aria-label="Search name or code" className={box} placeholder="Search name or code" value={search} onChange={e => setSearch(e.target.value)} />
         <label className="text-sm"><input type="checkbox" checked={low} onChange={e => setLow(e.target.checked)} /> Low stock only</label>
         {admin && <label className="text-sm"><input type="checkbox" checked={inactive} onChange={e => setInactive(e.target.checked)} /> Show disabled</label>}
       </div>
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr className="border-b"><th className="p-2">Product</th><th>Stock</th><th>Selling</th>{admin && <><th>Purchase</th><th>Avg cost</th><th>Value</th><th></th></>}</tr></thead>
+        <thead><tr className="border-b"><th className="p-2">Product</th><th className="text-right">Stock</th><th className="text-right">Selling</th>{admin && <><th className="text-right">Purchase</th><th className="text-right">Avg cost</th><th className="text-right">Value</th><th></th></>}</tr></thead>
         <tbody>{list.map(p => (<tr key={p.productId} className={'border-b ' + (p.isActive ? '' : 'opacity-50')}>
           <td className="p-2">{p.name}<div className="text-slate-500">{p.sku}{p.category ? ' · ' + p.category : ''}{p.brand ? ' · ' + p.brand : ''}</div></td>
-          <td><b>{qtyFmt(p.qty)}</b> <span className="text-slate-500">{p.unit}</span> {p.low && <span className="ml-1 rounded bg-red-100 px-1 text-red-800">Low</span>}</td>
-          <td>{bdt(p.sellingPrice)}</td>
-          {admin && <><td>{bdt(p.purchasePrice || 0)}</td><td>{bdt(p.avgCost || 0)}</td><td>{bdt(p.value || 0)}</td>
+          <td className="text-right"><b>{qtyFmt(p.qty)}</b> <span className="text-slate-500">{p.unit}</span> {p.low && <span className="ml-1 rounded bg-red-100 px-1 text-red-800">Low</span>}</td>
+          <td className="text-right">{bdt(p.sellingPrice)}</td>
+          {admin && <><td className="text-right">{bdt(p.purchasePrice || 0)}</td><td className="text-right">{bdt(p.avgCost || 0)}</td><td className="text-right">{bdt(p.value || 0)}</td>
             <td className="space-x-3 whitespace-nowrap p-2"><button className="underline" onClick={() => edit(p)}>Edit</button><button className="underline" onClick={() => toggle(p)}>{p.isActive ? 'Disable' : 'Enable'}</button></td></>}
         </tr>))}</tbody></table>
         {!list.length && <p className="p-3 text-slate-500">No products found.</p>}
@@ -94,11 +96,11 @@ function Adjust() {
   return (
     <form onSubmit={submit} className="max-w-md space-y-3">
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}{msg && <p className="text-sm text-green-700">{msg}</p>}
-      <select className={box + ' w-full'} value={pid} onChange={e => setPid(e.target.value)} required><option value="">Choose product…</option>{list.map(x => <option key={x.productId} value={x.productId}>{x.name} ({x.sku}), {qtyFmt(x.qty)} {x.unit}</option>)}</select>
-      <input className={box + ' w-full'} placeholder="Quantity change: -3 to remove, 2 to add" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} required />
-      {needCost && <input className={box + ' w-full'} placeholder={`Unit cost ৳ (no stock to average from)`} inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} />}
-      <select className={box + ' w-full'} value={reason} onChange={e => setReason(e.target.value)}>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-      <textarea className={box + ' w-full'} placeholder="Explain what happened (required, 5+ characters)" value={note} onChange={e => setNote(e.target.value)} required minLength={5} />
+      <label className="flex flex-col text-sm font-medium">Product *<select className={box + ' w-full'} value={pid} onChange={e => setPid(e.target.value)} required><option value="">Choose product…</option>{list.map(x => <option key={x.productId} value={x.productId}>{x.name} ({x.sku}), {qtyFmt(x.qty)} {x.unit}</option>)}</select></label>
+      <label className="flex flex-col text-sm font-medium">Quantity change: -3 to remove, 2 to add *<input className={box + ' w-full'} inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} required /></label>
+      {needCost && <label className="flex flex-col text-sm font-medium">Unit cost ৳ (no stock to average from)<input className={box + ' w-full'} inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} /></label>}
+      <label className="flex flex-col text-sm font-medium">Reason<select className={box + ' w-full'} value={reason} onChange={e => setReason(e.target.value)}>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="flex flex-col text-sm font-medium">Explain what happened (required, 5+ characters) *<textarea className={box + ' w-full'} value={note} onChange={e => setNote(e.target.value)} required minLength={5} /></label>
       <button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Post adjustment'}</button>
     </form>
   );
@@ -112,13 +114,13 @@ function Valuation() {
   useEffect(run, []);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
+      <div className="flex flex-wrap items-center gap-2"><label className="text-sm">As of</label><input aria-label="As of" title="As of" type="date" className={box} value={asOf} onChange={e => setAsOf(e.target.value)} /><button className={btn} onClick={run}>Show</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       {r && <>
         <p className="text-sm">Total stock value <b>{bdt(r.totalValue)}</b> as of {r.asOf}. Ledger (Inventory account): {bdt(r.ledgerValue)}{' '}
           <span className={r.matches ? 'text-green-700' : 'font-semibold text-red-700'}>{r.matches ? '✓ matches' : '✗ DIFFERS: run reconciliation'}</span></p>
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Product</th><th>Qty</th><th>Avg cost</th><th>Value</th><th>Selling</th><th>Min</th></tr></thead>
-          <tbody>{r.rows.map(x => <tr key={x.productId} className="border-b"><td className="p-2">{x.name}<div className="text-slate-500">{x.sku}</div></td><td>{qtyFmt(x.qty)} {x.unit} {x.low && <span className="rounded bg-red-100 px-1 text-red-800">Low</span>}</td><td>{bdt(x.avgCost)}</td><td>{bdt(x.value)}</td><td>{bdt(x.sellingPrice)}</td><td>{qtyFmt(x.minStock)}</td></tr>)}</tbody></table></div></>}
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Product</th><th className="text-right">Qty</th><th className="text-right">Avg cost</th><th className="text-right">Value</th><th className="text-right">Selling</th><th className="text-right">Min</th></tr></thead>
+          <tbody>{r.rows.map(x => <tr key={x.productId} className="border-b"><td className="p-2">{x.name}<div className="text-slate-500">{x.sku}</div></td><td className="text-right">{qtyFmt(x.qty)} {x.unit} {x.low && <span className="rounded bg-red-100 px-1 text-red-800">Low</span>}</td><td className="text-right">{bdt(x.avgCost)}</td><td className="text-right">{bdt(x.value)}</td><td className="text-right">{bdt(x.sellingPrice)}</td><td className="text-right">{qtyFmt(x.minStock)}</td></tr>)}</tbody></table></div></>}
     </div>
   );
 }
