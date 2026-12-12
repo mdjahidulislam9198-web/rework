@@ -13,7 +13,7 @@ function Statement({ id }: { id: string }) {
   useEffect(() => { setS(null); }, [id]);
   return (
     <div className="space-y-2 rounded-md border border-slate-200 p-3"><h4 className="font-medium">Statement (ledger)</h4>
-      <div className="flex flex-wrap items-center gap-2 text-sm"><input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /> to <input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2 text-sm"><input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /> to <input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} />
         <button className={btn} onClick={() => call('getVendorStatement', body()).then(setS).catch((e: any) => setErr(e.message))}>Show</button>{s && <button className="underline disabled:opacity-50" disabled={busy} onClick={pdf}>{busy ? 'Preparing…' : 'Download PDF'}</button>}</div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       {s && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-1">Date</th><th>Description</th><th className="text-right">Bills</th><th className="text-right">Paid</th><th className="text-right">We owe</th></tr></thead>
@@ -49,8 +49,8 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}{msg && <p className="text-sm text-green-700">{msg}</p>}
       {!!d.openBills.length && <form onSubmit={payNow} className="space-y-3 rounded-md bg-slate-50 p-3"><h4 className="font-medium">Pay vendor</h4><PayLines methods={methods} lines={pays} onChange={setPays} />
         <div className="text-sm"><label><input type="radio" checked={mode === 'AUTO'} onChange={() => setMode('AUTO')} /> Oldest bill first</label>{' '}<label className="ml-4"><input type="radio" checked={mode === 'MANUAL'} onChange={() => setMode('MANUAL')} /> I choose the bills</label></div><button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Pay'}</button></form>}
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Open bill</th><th>Date</th><th>Pay by</th><th>Total</th><th>Owed</th>{mode === 'MANUAL' && <th>Pay ৳</th>}</tr></thead>
-        <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td>{bdt(b.total)}</td><td>{bdt(b.open)}</td>
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Open bill</th><th>Date</th><th>Pay by</th><th className="text-right">Total</th><th className="text-right">Owed</th>{mode === 'MANUAL' && <th>Pay ৳</th>}</tr></thead>
+        <tbody>{d.openBills.map((b: any) => <tr key={b.billId} className="border-b"><td className="p-2">{b.invoiceNo}{b.docType === 'OPENING' && ' (opening)'}</td><td>{b.date}</td><td>{b.dueDate}</td><td className="text-right">{bdt(b.total)}</td><td className="text-right">{bdt(b.open)}</td>
           {mode === 'MANUAL' && <td><input className={box + ' w-24'} inputMode="decimal" value={alloc[b.billId] || ''} onChange={e => setAlloc({ ...alloc, [b.billId]: e.target.value })} /></td>}</tr>)}</tbody></table>
         {!d.openBills.length && <p className="p-2 text-slate-500">No open bills.</p>}</div>
       <Statement id={id} />
@@ -62,6 +62,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
 }
 
 export default function Vendors() {
+  const [show, setShow] = useState(false);
   const [list, setList] = useState<any[]>([]); const [search, setSearch] = useState(''); const [sel, setSel] = useState(''); const [err, setErr] = useState('');
   const [f, setF] = useState({ name: '', phone: '', address: '', days: '' });
   const load = () => call<any[]>('listVendors', { search }).then(setList).catch(e => setErr(e.message));
@@ -70,11 +71,12 @@ export default function Vendors() {
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
     <div className="space-y-4"><h2 className="text-xl font-semibold">Vendors</h2>{err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <form onSubmit={add} className="flex flex-wrap gap-2 rounded-md border border-slate-200 bg-white p-3"><input className={box} placeholder="Name" value={f.name} onChange={set('name')} required /><input className={box} placeholder="Phone (01XXXXXXXXX)" value={f.phone} onChange={set('phone')} />
-        <input className={box} placeholder="Address" value={f.address} onChange={set('address')} /><input className={box + ' w-32'} placeholder="Terms (days)" inputMode="numeric" value={f.days} onChange={set('days')} /><button className={btn}>Add vendor</button></form>
-      <input className={box} placeholder="Search name or phone" value={search} onChange={e => setSearch(e.target.value)} />
-      <div className="grid gap-4 lg:grid-cols-2"><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Vendor</th><th>Phone</th><th>We owe</th></tr></thead>
-        <tbody>{list.map(v => <tr key={v.vendorId} className={'cursor-pointer border-b hover:bg-slate-100 ' + (sel === v.vendorId ? 'bg-slate-100' : '')} onClick={() => setSel(v.vendorId)}><td className="p-2">{v.name}</td><td>{v.phone}</td><td>{v.outstanding ? bdt(v.outstanding) : '-'}</td></tr>)}</tbody></table></div>
+      {!show && <button type="button" className="rounded-md bg-slate-900 px-4 py-2 text-white" onClick={() => setShow(true)}>+ Add vendor</button>}
+      {show && <form onSubmit={add} className="flex flex-wrap gap-2 rounded-md border border-slate-200 bg-white p-3"><label className="flex flex-col text-sm font-medium">Name *<input className={box} value={f.name} onChange={set('name')} required /></label><label className="flex flex-col text-sm font-medium">Phone (01XXXXXXXXX)<input className={box} value={f.phone} onChange={set('phone')} /></label>
+        <label className="flex flex-col text-sm font-medium">Address<input className={box} value={f.address} onChange={set('address')} /></label><label className="flex flex-col text-sm font-medium">Terms (days)<input className={box + ' w-32'} inputMode="numeric" value={f.days} onChange={set('days')} /></label><button className={btn + ' self-end'}>Add vendor</button> <button type="button" className="self-end py-2 underline" onClick={() => setShow(false)}>Close</button></form>}
+      <input aria-label="Search name or phone" className={box} placeholder="Search name or phone" value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="grid gap-4 lg:grid-cols-2"><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Vendor</th><th>Phone</th><th className="text-right">We owe</th></tr></thead>
+        <tbody>{list.map(v => <tr key={v.vendorId} className={'cursor-pointer border-b hover:bg-slate-100 ' + (sel === v.vendorId ? 'bg-slate-100' : '')} onClick={() => setSel(v.vendorId)}><td className="p-2">{v.name}</td><td>{v.phone}</td><td className="text-right">{v.outstanding ? bdt(v.outstanding) : '-'}</td></tr>)}</tbody></table></div>
         {sel && <Detail key={sel} id={sel} onChange={load} />}</div></div>
   );
 }
