@@ -11,6 +11,8 @@ import Settings from './pages/Settings';
 import Receivables from './pages/Receivables';
 import Purchases from './pages/Purchases';
 import Vendors from './pages/Vendors';
+import Accounting from './pages/Accounting';
+import Expenses from './pages/Expenses';
 import Payables from './pages/Payables';
 import Inventory from './pages/Inventory';
 import Pos from './pages/Pos';
@@ -81,6 +83,8 @@ export default function App() {
         <Route path="purchases" element={<AdminOnly><Purchases /></AdminOnly>} />
         <Route path="vendors" element={<AdminOnly><Vendors /></AdminOnly>} />
         <Route path="receivables" element={<AdminOnly><Receivables /></AdminOnly>} />
+        <Route path="accounting" element={<AdminOnly><Accounting /></AdminOnly>} />
+        <Route path="expenses" element={<AdminOnly><Expenses /></AdminOnly>} />
         <Route path="payables" element={<AdminOnly><Payables /></AdminOnly>} />
         <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
         <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
