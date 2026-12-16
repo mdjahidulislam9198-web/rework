@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router
 import { useAuth } from './auth';
 import TopTools from './components/TopTools';
 import NavBar from './components/NavBar';
+import mark from './assets/unio-mark.png';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Users from './pages/Users';
@@ -45,7 +46,7 @@ function Layout() {
       <div role="banner" className="sticky top-0 z-40 shadow-sm">
         <div className="topbar bg-brand text-white">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-            <Link to="/" className="shrink-0 text-lg font-semibold">⚡ Electrical Store</Link>
+            <Link to="/" className="flex shrink-0 items-center gap-2"><span className="rounded-md bg-white p-0.5"><img src={mark} alt="" className="h-8 w-8 object-contain" /></span><span className="text-xl font-bold tracking-widest">UNIO</span></Link>
             <div className="order-last w-full md:order-none md:w-auto md:flex-1"><TopTools /></div>
             <div className="ml-auto flex shrink-0 items-center gap-3 text-sm">
               <Countdown />
