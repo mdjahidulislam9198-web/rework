@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../auth';
+import logo from '../assets/unio-logo.png';
 
 const field = 'w-full rounded-md border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-700';
 
@@ -27,7 +28,7 @@ export default function Login() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-4">
-      <h1 className="text-2xl font-semibold">Electrical Store</h1>
+      <h1><img src={logo} alt="UNIO" className="mb-2 h-20 w-auto object-contain object-left mix-blend-multiply" /></h1>
       <p className="mb-6 text-slate-600">{mode === 'login' ? 'Sign in to continue.' : 'Activate your account with the setup code from your Admin.'}</p>
       <form onSubmit={submit} className="space-y-3">
         <label className="flex flex-col text-sm font-medium">Username *<input className={field} autoCapitalize="none" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required /></label>
