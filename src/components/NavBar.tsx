@@ -18,7 +18,9 @@ const GROUPS: Group[] = [
   { label: 'Inventory', icon: 'M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8', to: '/inventory' },
   { label: 'Financial Management', icon: 'M3 7h18v12H3zM3 7l12-4v4M16 13h.01', items: [
     { to: '/receivables', label: 'Receivables', hint: 'Money customers owe you', admin: true },
-    { to: '/payables', label: 'Payables', hint: 'Money you owe vendors', admin: true }] },
+    { to: '/payables', label: 'Payables', hint: 'Money you owe vendors', admin: true },
+    { to: '/expenses', label: 'Expenses', hint: 'Rent, salaries and other costs', admin: true },
+    { to: '/accounting', label: 'Accounting', hint: 'Reports, journal and accounts', admin: true }] },
   { label: 'Administration', icon: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4', items: [
     { to: '/users', label: 'Users', hint: 'Staff accounts and roles', admin: true },
     { to: '/settings', label: 'Settings', hint: 'Store configuration', admin: true },
