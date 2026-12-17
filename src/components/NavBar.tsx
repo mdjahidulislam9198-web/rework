@@ -24,6 +24,7 @@ const GROUPS: Group[] = [
   { label: 'Administration', icon: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4', items: [
     { to: '/users', label: 'Users', hint: 'Staff accounts and roles', admin: true },
     { to: '/settings', label: 'Settings', hint: 'Store configuration', admin: true },
+    { to: '/opening', label: 'Opening balances', hint: 'What you had on day one', admin: true },
     { to: '/account', label: 'Account', hint: 'Your profile and password' }] },
 ];
 
