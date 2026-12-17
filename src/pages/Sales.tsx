@@ -5,6 +5,7 @@ import { ask } from '../lib/ui';
 import { useAuth } from '../auth';
 import { bdt, qtyFmt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
+import ReturnItems from '../components/ReturnItems';
 
 const box = 'rounded-md border border-slate-300 px-3 py-2';
 const badge: Record<string, string> = { PAID: 'bg-green-100 text-green-800', PARTIAL: 'bg-amber-100 text-amber-800', UNPAID: 'bg-red-100 text-red-800' };
@@ -41,6 +42,7 @@ export default function Sales() {
           <div className="text-sm">{d.sale.vatTotal > 0 && <div>VAT {bdt(d.sale.vatTotal)}</div>}{d.sale.discount > 0 && <div>Discount {bdt(d.sale.discount)}</div>}
             <div><b>Total {bdt(d.sale.total)}</b> · Paid {bdt(d.sale.paid)} · Due {bdt(d.sale.due)}</div>
             {admin && d.sale.cogsTotal !== undefined && <div className="text-slate-500">Cost {bdt(d.sale.cogsTotal)} · Profit {bdt(d.sale.netTotal - d.sale.cogsTotal)}</div>}</div>
+            {admin && d.sale.status === 'POSTED' && <ReturnItems key={d.sale.saleId} saleId={d.sale.saleId} onDone={() => { open(d.sale.saleId); load(); }} />}
           {d.payments.map((p: any) => <div key={p.paymentId} className="text-sm text-slate-600">{p.date}: {bdt(p.amount)} ({p.lines.map((l: any) => l.method + ' ' + bdt(l.amount)).join(', ')})</div>)}
           <div className="flex gap-4 text-sm"><button className="underline disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice()}>{pdfBusy ? 'Preparing…' : 'Download invoice (PDF)'}</button>
             {admin && <button className="underline disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice(true)} title="Rebuild with the current business details">Rebuild PDF</button>}
