@@ -1,13 +1,13 @@
 
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, call } from '../api/client';
 import { useAuth } from '../auth';
 import { downloadCsv } from '../lib/ui';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import { UNITS, isWhole, notWhole } from '../lib/units';
 
-type P = {
+type Product = {
   productId: string;
   sku: string;
   name: string;
@@ -24,6 +24,18 @@ type P = {
   avgCost?: number;
 };
 
+type ProductForm = {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  brand: string;
+  unit: string;
+  purchase: string;
+  selling: string;
+  min: string;
+};
+
 const input =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-4 focus:ring-sky-100';
 
@@ -31,7 +43,7 @@ const primary =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50';
 
 const secondary =
-  'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50';
+  'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50';
 
 const panel = 'rounded-2xl border border-slate-200 bg-white shadow-sm';
 const muted = 'text-sm text-slate-500';
@@ -56,7 +68,7 @@ const CATEGORIES = [
   'Accessories',
 ];
 
-const empty = {
+const empty: ProductForm = {
   id: '',
   sku: '',
   name: '',
@@ -126,28 +138,64 @@ function SectionHeading({
   );
 }
 
+function ErrorMessage({ children }: { children: string }) {
+  return (
+    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {children}
+    </div>
+  );
+}
+
+function StatusPill({ low, active = true }: { low: boolean; active?: boolean }) {
+  if (!active) {
+    return (
+      <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">
+        Disabled
+      </span>
+    );
+  }
+
+  return low ? (
+    <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+      <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+      Low stock
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      In stock
+    </span>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────
 // PRODUCTS
 // ─────────────────────────────────────────────────────────────
 
 function Products({ admin }: { admin: boolean }) {
-  const [list, setList] = useState<P[]>([]);
+  const [list, setList] = useState<Product[]>([]);
   const [url] = useSearchParams();
+
   const [search, setSearch] = useState(url.get('q') || '');
   const [low, setLow] = useState(false);
   const [inactive, setInactive] = useState(false);
-  const [f, setF] = useState(empty);
+  const [category, setCategory] = useState('');
+  const [status, setStatus] = useState('all');
+  const [sort, setSort] = useState('name');
+
+  const [f, setF] = useState<ProductForm>(empty);
   const [custom, setCustom] = useState(false);
   const [form, setForm] = useState(url.has('new'));
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [changingId, setChangingId] = useState('');
 
   const load = () => {
     setLoading(true);
     setErr('');
 
-    call<P[]>('listProducts', {
+    call<Product[]>('listProducts', {
       search,
       lowOnly: low,
       includeInactive: inactive,
@@ -161,7 +209,46 @@ function Products({ admin }: { admin: boolean }) {
     load();
   }, [search, low, inactive]);
 
-  const setField = (k: keyof typeof empty) =>
+  const categories = useMemo(
+    () => Array.from(new Set(list.map(p => p.category).filter(Boolean))).sort(),
+    [list]
+  );
+
+  const filtered = useMemo(() => {
+    let result = [...list];
+
+    if (category) {
+      result = result.filter(p => p.category === category);
+    }
+
+    if (status === 'low') {
+      result = result.filter(p => p.low && p.isActive);
+    } else if (status === 'healthy') {
+      result = result.filter(p => !p.low && p.isActive);
+    } else if (status === 'disabled') {
+      result = result.filter(p => !p.isActive);
+    }
+
+    result.sort((a, b) => {
+      switch (sort) {
+        case 'stock-low':
+          return a.qty - b.qty;
+        case 'stock-high':
+          return b.qty - a.qty;
+        case 'price-high':
+          return b.sellingPrice - a.sellingPrice;
+        case 'price-low':
+          return a.sellingPrice - b.sellingPrice;
+        case 'name':
+        default:
+          return a.name.localeCompare(b.name);
+      }
+    });
+
+    return result;
+  }, [list, category, status, sort]);
+
+  const setField = (k: keyof ProductForm) =>
     (e: { target: { value: string } }) =>
       setF(old => ({ ...old, [k]: e.target.value }));
 
@@ -174,25 +261,28 @@ function Products({ admin }: { admin: boolean }) {
     const min = f.min ? parseQty(f.min) : 0;
 
     if (/\d/.test(f.unit)) {
-      return setErr('Unit must be a word such as pcs, m or kg.');
+      setErr('Unit must be a word such as pcs, m or kg.');
+      return;
     }
 
     if (selling === null || purchase === null || min === null) {
-      return setErr('Prices need up to 2 decimals and stock levels up to 3.');
+      setErr('Prices need up to 2 decimals and stock levels up to 3.');
+      return;
     }
 
     if (notWhole(f.unit, min)) {
-      return setErr('Minimum stock for ' + f.unit + ' must be a whole number.');
+      setErr('Minimum stock for ' + f.unit + ' must be a whole number.');
+      return;
     }
 
     setSaving(true);
 
     try {
       const body = {
-        sku: f.sku,
-        name: f.name,
-        category: f.category,
-        brand: f.brand,
+        sku: f.sku.trim(),
+        name: f.name.trim(),
+        category: f.category.trim(),
+        brand: f.brand.trim(),
         unit: f.unit,
         sellingPrice: selling,
         purchasePrice: purchase,
@@ -209,7 +299,7 @@ function Products({ admin }: { admin: boolean }) {
       setForm(false);
       load();
     } catch (x: any) {
-      setErr(x.message);
+      setErr(x.message || 'Could not save the product.');
     } finally {
       setSaving(false);
     }
@@ -222,10 +312,11 @@ function Products({ admin }: { admin: boolean }) {
     setErr('');
   };
 
-  const edit = (p: P) => {
+  const edit = (p: Product) => {
     setCustom(false);
     setForm(true);
-    window.scrollTo(0, 0);
+    setErr('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     setF({
       id: p.productId,
@@ -244,25 +335,40 @@ function Products({ admin }: { admin: boolean }) {
     ? UNITS
     : [...UNITS, { v: f.unit, label: f.unit, whole: false }];
 
-  const toggle = (p: P) =>
-    call('setProductActive', {
-      productId: p.productId,
-      isActive: !p.isActive,
-    })
-      .then(load)
-      .catch(x => setErr(x.message));
+  const toggle = async (p: Product) => {
+    setChangingId(p.productId);
+    setErr('');
+
+    try {
+      await call('setProductActive', {
+        productId: p.productId,
+        isActive: !p.isActive,
+      });
+      load();
+    } catch (x: any) {
+      setErr(x.message || 'Could not update product status.');
+    } finally {
+      setChangingId('');
+    }
+  };
 
   const lowCount = list.filter(p => p.low && p.isActive).length;
   const activeCount = list.filter(p => p.isActive).length;
   const stockValue = list.reduce((sum, p) => sum + (p.value || 0), 0);
+  const activeFilters = !!(search || low || inactive || category || status !== 'all');
+
+  const clearFilters = () => {
+    setSearch('');
+    setLow(false);
+    setInactive(false);
+    setCategory('');
+    setStatus('all');
+    setSort('name');
+  };
 
   return (
     <div className="space-y-5">
-      {err && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {err}
-        </div>
-      )}
+      {err && <ErrorMessage>{err}</ErrorMessage>}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Metric
@@ -296,15 +402,47 @@ function Products({ admin }: { admin: boolean }) {
         )}
       </div>
 
+      {lowCount > 0 && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-xl">
+              ⚠️
+            </span>
+            <div>
+              <div className="font-bold text-red-900">
+                {lowCount} product{lowCount === 1 ? '' : 's'} need attention
+              </div>
+              <p className="mt-1 text-sm text-red-800">
+                These active products are at or below their minimum stock level.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100"
+            onClick={() => {
+              setStatus('low');
+              setLow(true);
+            }}
+          >
+            Review low stock
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SectionHeading
           eyebrow="Product management"
           title="Product catalogue"
-          description="Search, review and manage your store products."
+          description="Find products quickly and monitor stock availability."
         />
 
         {admin && !form && (
-          <button type="button" className={primary} onClick={() => setForm(true)}>
+          <button type="button" className={primary} onClick={() => {
+            setF(empty);
+            setErr('');
+            setForm(true);
+          }}>
             <span className="text-lg leading-none">+</span>
             Add product
           </button>
@@ -319,10 +457,14 @@ function Products({ admin }: { admin: boolean }) {
                 {f.id ? 'Edit product' : 'Add a new product'}
               </h3>
               <p className={muted + ' mt-1'}>
-                Complete the product information below.
+                Enter the product details and pricing.
               </p>
             </div>
-            <button type="button" onClick={close} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-white">
+            <button
+              type="button"
+              onClick={close}
+              className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-white"
+            >
               Close
             </button>
           </div>
@@ -372,7 +514,7 @@ function Products({ admin }: { admin: boolean }) {
                   ...list.map(p => p.category),
                   ...(custom ? [] : [f.category]),
                 ].filter(Boolean))).map(c => (
-                  <option key={c}>{c}</option>
+                  <option key={c} value={c}>{c}</option>
                 ))}
                 <option value="__new">+ New category…</option>
               </select>
@@ -407,6 +549,9 @@ function Products({ admin }: { admin: boolean }) {
             <label className="text-sm font-semibold text-slate-700">
               Minimum stock
               <input className={input + ' mt-2'} inputMode="decimal" value={f.min} onChange={setField('min')} />
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                Alert level for low-stock warnings.
+              </span>
             </label>
           </div>
 
@@ -420,171 +565,307 @@ function Products({ admin }: { admin: boolean }) {
       )}
 
       <div className={panel + ' p-4 sm:p-5'}>
-        <div className="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-center">
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-              ⌕
-            </span>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_190px_190px_190px]">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Search products
+            </label>
             <input
               aria-label="Search name or code"
-              className={input + ' pl-10'}
-              placeholder="Search product name or SKU..."
+              className={input}
+              placeholder="Product name or SKU..."
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm text-slate-700">
-            <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={low} onChange={e => setLow(e.target.checked)} />
-            Low stock only
-          </label>
-
-          {admin && (
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm text-slate-700">
-              <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={inactive} onChange={e => setInactive(e.target.checked)} />
-              Show disabled
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Category
             </label>
-          )}
+            <select className={input} value={category} onChange={e => setCategory(e.target.value)}>
+              <option value="">All categories</option>
+              {categories.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Stock status
+            </label>
+            <select className={input} value={status} onChange={e => setStatus(e.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="low">Low stock</option>
+              <option value="healthy">In stock</option>
+              {admin && <option value="disabled">Disabled</option>}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Sort products
+            </label>
+            <select className={input} value={sort} onChange={e => setSort(e.target.value)}>
+              <option value="name">Name: A to Z</option>
+              <option value="stock-low">Lowest stock first</option>
+              <option value="stock-high">Highest stock first</option>
+              <option value="price-low">Lowest selling price</option>
+              <option value="price-high">Highest selling price</option>
+            </select>
+          </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <p className="text-xs text-slate-500">
-            {loading ? 'Loading products…' : `${list.length} product${list.length === 1 ? '' : 's'} found`}
-          </p>
-          {(search || low || inactive) && (
-            <button
-              type="button"
-              className="text-xs font-semibold text-sky-700 hover:underline"
-              onClick={() => {
-                setSearch('');
-                setLow(false);
-                setInactive(false);
-              }}
-            >
-              Clear filters
-            </button>
-          )}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="text-xs text-slate-500">
+            {loading
+              ? 'Loading products…'
+              : `Showing ${filtered.length} of ${list.length} products`}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {admin && (
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-sky-700"
+                  checked={inactive}
+                  onChange={e => setInactive(e.target.checked)}
+                />
+                Include disabled products
+              </label>
+            )}
+
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-sky-700"
+                checked={low}
+                onChange={e => setLow(e.target.checked)}
+              />
+              Server low-stock filter
+            </label>
+
+            {activeFilters && (
+              <button
+                type="button"
+                className="text-xs font-semibold text-sky-700 hover:underline"
+                onClick={clearFilters}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       <div className={panel + ' overflow-hidden'}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-4 sm:px-5">
           <div>
             <h3 className="font-bold text-slate-900">Stock overview</h3>
-            <p className="mt-1 text-xs text-slate-500">Current product quantities and prices</p>
+            <p className="mt-1 text-xs text-slate-500">
+              Current quantities, availability and product prices.
+            </p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-            {list.length} items
+            {filtered.length} items
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <th className="px-4 py-3 font-semibold">Product</th>
-                <th className="px-4 py-3 text-right font-semibold">Available stock</th>
-                <th className="px-4 py-3 text-right font-semibold">Selling price</th>
-                {admin && (
-                  <>
-                    <th className="px-4 py-3 text-right font-semibold">Purchase</th>
-                    <th className="px-4 py-3 text-right font-semibold">Avg cost</th>
-                    <th className="px-4 py-3 text-right font-semibold">Value</th>
-                    <th className="px-4 py-3 text-right font-semibold">Actions</th>
-                  </>
-                )}
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-100">
-              {list.map(p => (
-                <tr
-                  key={p.productId}
-                  className={'transition hover:bg-sky-50/50 ' + (!p.isActive ? 'opacity-50' : '')}
-                >
-                  <td className="px-4 py-4">
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-lg">
-                        📦
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-900">
-                          {p.name}
-                          {!p.isActive && (
-                            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
-                              Disabled
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 text-xs text-slate-500">
-                          {p.sku}
-                          {p.category ? ' · ' + p.category : ''}
-                          {p.brand ? ' · ' + p.brand : ''}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-4 text-right">
-                    <div className="font-bold tabular-nums text-slate-900">
-                      {qtyFmt(p.qty)} <span className="text-xs font-medium text-slate-500">{p.unit}</span>
-                    </div>
-                    {p.low ? (
-                      <span className="mt-1 inline-flex rounded-full bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
-                        Low stock
-                      </span>
-                    ) : (
-                      <span className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
-                        In stock
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="px-4 py-4 text-right font-semibold tabular-nums text-slate-800">
-                    {bdt(p.sellingPrice)}
-                  </td>
-
-                  {admin && (
-                    <>
-                      <td className="px-4 py-4 text-right tabular-nums text-slate-600">{bdt(p.purchasePrice || 0)}</td>
-                      <td className="px-4 py-4 text-right tabular-nums text-slate-600">{bdt(p.avgCost || 0)}</td>
-                      <td className="px-4 py-4 text-right font-semibold tabular-nums text-slate-900">{bdt(p.value || 0)}</td>
-                      <td className="px-4 py-4 text-right">
-                        <div className="flex items-center justify-end gap-3">
-                          <button type="button" className="font-semibold text-sky-700 hover:underline" onClick={() => edit(p)}>
-                            Edit
-                          </button>
-                          <button type="button" className="font-medium text-slate-500 hover:text-red-600" onClick={() => toggle(p)}>
-                            {p.isActive ? 'Disable' : 'Enable'}
-                          </button>
-                        </div>
-                      </td>
-                    </>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {loading && (
-            <div className="px-4 py-12 text-center text-sm text-slate-500">
-              Loading your products…
-            </div>
-          )}
-
-          {!loading && !list.length && (
-            <div className="px-4 py-14 text-center">
-              <div className="text-4xl">📦</div>
-              <p className="mt-3 font-bold text-slate-800">No products found</p>
-              <p className="mt-1 text-sm text-slate-500">Try another search or clear your filters.</p>
-              {admin && !form && (
-                <button className={primary + ' mt-4'} onClick={() => setForm(true)}>
+        {loading ? (
+          <div className="px-4 py-14 text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-sky-700" />
+            <p className="mt-3 text-sm text-slate-500">Loading your products…</p>
+          </div>
+        ) : !filtered.length ? (
+          <div className="px-4 py-14 text-center">
+            <div className="text-4xl">📦</div>
+            <p className="mt-3 font-bold text-slate-800">No products found</p>
+            <p className="mt-1 text-sm text-slate-500">
+              Try changing your filters or search terms.
+            </p>
+            {activeFilters && (
+              <button type="button" className={secondary + ' mt-4'} onClick={clearFilters}>
+                Clear all filters
+              </button>
+            )}
+            {admin && !form && (
+              <div>
+                <button className={primary + ' mt-3'} onClick={() => setForm(true)}>
                   + Add product
                 </button>
-              )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Mobile product cards */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {filtered.map(p => (
+                <div key={p.productId} className="space-y-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-xl">
+                      📦
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="break-words font-semibold text-slate-900">{p.name}</div>
+                      <div className="mt-1 break-words text-xs text-slate-500">
+                        {p.sku}
+                        {p.category ? ' · ' + p.category : ''}
+                        {p.brand ? ' · ' + p.brand : ''}
+                      </div>
+                      <div className="mt-2">
+                        <StatusPill low={p.low} active={p.isActive} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <div className="text-xs text-slate-500">Available stock</div>
+                      <div className="mt-1 font-bold tabular-nums text-slate-900">
+                        {qtyFmt(p.qty)} <span className="text-xs font-medium text-slate-500">{p.unit}</span>
+                      </div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        Minimum: {qtyFmt(p.minStock)} {p.unit}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <div className="text-xs text-slate-500">Selling price</div>
+                      <div className="mt-1 font-bold tabular-nums text-slate-900">
+                        {bdt(p.sellingPrice)}
+                      </div>
+                      {admin && (
+                        <div className="mt-1 text-xs text-slate-500">
+                          Avg. cost: {bdt(p.avgCost || 0)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {admin && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <div className="text-xs text-slate-500">
+                        Stock value: <strong className="text-slate-800">{bdt(p.value || 0)}</strong>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-sky-700"
+                          onClick={() => edit(p)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={changingId === p.productId}
+                          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-50"
+                          onClick={() => toggle(p)}
+                        >
+                          {changingId === p.productId
+                            ? 'Updating…'
+                            : p.isActive ? 'Disable' : 'Enable'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
-          )}
-        </div>
+
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-4 py-3 font-semibold">Product</th>
+                    <th className="px-4 py-3 text-right font-semibold">Available stock</th>
+                    <th className="px-4 py-3 text-right font-semibold">Selling price</th>
+                    {admin && (
+                      <>
+                        <th className="px-4 py-3 text-right font-semibold">Purchase</th>
+                        <th className="px-4 py-3 text-right font-semibold">Avg cost</th>
+                        <th className="px-4 py-3 text-right font-semibold">Value</th>
+                        <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map(p => (
+                    <tr
+                      key={p.productId}
+                      className={'transition hover:bg-sky-50/50 ' + (!p.isActive ? 'opacity-60' : '')}
+                    >
+                      <td className="px-4 py-4">
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-lg">
+                            📦
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900">{p.name}</div>
+                            <div className="mt-1 text-xs text-slate-500">
+                              {p.sku}
+                              {p.category ? ' · ' + p.category : ''}
+                              {p.brand ? ' · ' + p.brand : ''}
+                            </div>
+                            <div className="mt-2">
+                              <StatusPill low={p.low} active={p.isActive} />
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4 text-right">
+                        <div className="font-bold tabular-nums text-slate-900">
+                          {qtyFmt(p.qty)} <span className="text-xs font-medium text-slate-500">{p.unit}</span>
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          Minimum: {qtyFmt(p.minStock)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-4 text-right font-semibold tabular-nums text-slate-800">
+                        {bdt(p.sellingPrice)}
+                      </td>
+                      {admin && (
+                        <>
+                          <td className="px-4 py-4 text-right tabular-nums text-slate-600">
+                            {bdt(p.purchasePrice || 0)}
+                          </td>
+                          <td className="px-4 py-4 text-right tabular-nums text-slate-600">
+                            {bdt(p.avgCost || 0)}
+                          </td>
+                          <td className="px-4 py-4 text-right font-semibold tabular-nums text-slate-900">
+                            {bdt(p.value || 0)}
+                          </td>
+                          <td className="px-4 py-4 text-right">
+                            <div className="flex items-center justify-end gap-3">
+                              <button
+                                type="button"
+                                className="font-semibold text-sky-700 hover:underline"
+                                onClick={() => edit(p)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={changingId === p.productId}
+                                className="font-medium text-slate-500 hover:text-red-600 disabled:opacity-50"
+                                onClick={() => toggle(p)}
+                              >
+                                {changingId === p.productId
+                                  ? 'Updating…'
+                                  : p.isActive ? 'Disable' : 'Enable'}
+                              </button>
+                            </div>
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -595,7 +876,7 @@ function Products({ admin }: { admin: boolean }) {
 // ─────────────────────────────────────────────────────────────
 
 function Adjust() {
-  const [list, setList] = useState<P[]>([]);
+  const [list, setList] = useState<Product[]>([]);
   const [pid, setPid] = useState('');
   const [qty, setQty] = useState('');
   const [cost, setCost] = useState('');
@@ -607,7 +888,7 @@ function Adjust() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    call<P[]>('listProducts', {})
+    call<Product[]>('listProducts', {})
       .then(setList)
       .catch(x => setErr(x.message));
   }, []);
@@ -618,6 +899,7 @@ function Adjust() {
 
   const p = list.find(x => x.productId === pid);
   const q = parseQty(qty, true);
+  const nextQty = p && q !== null ? p.qty + q : null;
   const needCost = !!p && q !== null && q > 0 && (p.qty === 0 || !p.value);
 
   async function submit(e: FormEvent) {
@@ -626,17 +908,30 @@ function Adjust() {
     setMsg('');
 
     if (!p || q === null || q === 0) {
-      return setErr('Choose a product and enter a quantity such as -3 or 2.5.');
+      setErr('Choose a product and enter a quantity such as -3 or 2.5.');
+      return;
     }
 
     if (notWhole(p.unit, q)) {
-      return setErr(p.unit + ' must be adjusted in whole numbers.');
+      setErr(p.unit + ' must be adjusted in whole numbers.');
+      return;
+    }
+
+    if (nextQty !== null && nextQty < 0) {
+      setErr('This adjustment would make stock negative. Check the quantity.');
+      return;
+    }
+
+    if (note.trim().length < 5) {
+      setErr('Please explain what happened (at least 5 characters).');
+      return;
     }
 
     const unitCost = needCost ? parseBdt(cost) : undefined;
 
-    if (needCost && !unitCost) {
-      return setErr('Enter the unit cost in ৳.');
+    if (needCost && (unitCost === null || unitCost === undefined || unitCost <= 0)) {
+      setErr('Enter a valid unit cost greater than zero.');
+      return;
     }
 
     setBusy(true);
@@ -646,7 +941,7 @@ function Adjust() {
         'adjustStock',
         {
           reasonCode: reason,
-          reasonNote: note,
+          reasonNote: note.trim(),
           items: [{ productId: pid, qtyChange: q, unitCost }],
         },
         key.current
@@ -658,9 +953,9 @@ function Adjust() {
       setNote('');
       key.current = crypto.randomUUID();
 
-      call<P[]>('listProducts', {}).then(setList);
+      call<Product[]>('listProducts', {}).then(setList);
     } catch (x: any) {
-      setErr(x.message);
+      setErr(x.message || 'Could not post the adjustment.');
 
       if (!(x instanceof ApiError) || x.code !== 'NETWORK') {
         key.current = crypto.randomUUID();
@@ -678,11 +973,7 @@ function Adjust() {
         description="Record damaged, missing, found or corrected stock. Normal purchases and sales should use their own sections."
       />
 
-      {err && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {err}
-        </div>
-      )}
+      {err && <ErrorMessage>{err}</ErrorMessage>}
 
       {msg && (
         <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -700,9 +991,13 @@ function Adjust() {
 
           <label className="block text-sm font-semibold text-slate-700">
             Select product *
-            <select className={input + ' mt-2'} value={pid} onChange={e => setPid(e.target.value)} required>
+            <select className={input + ' mt-2'} value={pid} onChange={e => {
+              setPid(e.target.value);
+              setQty('');
+              setCost('');
+            }} required>
               <option value="">Choose product…</option>
-              {list.map(x => (
+              {list.filter(x => x.isActive).map(x => (
                 <option key={x.productId} value={x.productId}>
                   {x.name} ({x.sku}) — {qtyFmt(x.qty)} {x.unit}
                 </option>
@@ -741,6 +1036,27 @@ function Adjust() {
               required
             />
           </label>
+
+          {p && q !== null && q !== 0 && (
+            <div className={
+              'rounded-xl border p-4 ' +
+              ((nextQty || 0) < 0
+                ? 'border-red-200 bg-red-50'
+                : 'border-emerald-200 bg-emerald-50')
+            }>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Estimated stock after adjustment
+              </div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">
+                {qtyFmt(nextQty || 0)} {p.unit}
+              </div>
+              {(nextQty || 0) < 0 && (
+                <p className="mt-1 text-xs font-medium text-red-700">
+                  This would create negative stock. Reduce the quantity.
+                </p>
+              )}
+            </div>
+          )}
 
           {needCost && (
             <label className="block text-sm font-semibold text-slate-700">
@@ -783,7 +1099,7 @@ function Adjust() {
           </label>
 
           <div className="border-t border-slate-100 pt-4">
-            <button className={primary} disabled={busy}>
+            <button className={primary} disabled={busy || (!!p && (nextQty || 0) < 0)}>
               {busy ? 'Saving adjustment…' : 'Post stock adjustment'}
             </button>
           </div>
@@ -827,7 +1143,7 @@ function Adjust() {
 // INVENTORY VALUATION
 // ─────────────────────────────────────────────────────────────
 
-type R = {
+type Valuation = {
   asOf: string;
   totalValue: number;
   ledgerValue: number;
@@ -848,7 +1164,7 @@ type R = {
 
 function Valuation() {
   const [asOf, setAsOf] = useState('');
-  const [r, setR] = useState<R | null>(null);
+  const [r, setR] = useState<Valuation | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [find, setFind] = useState('');
@@ -860,7 +1176,7 @@ function Valuation() {
     setErr('');
     setLoading(true);
 
-    call<R>('inventoryValuation', asOf ? { asOf } : {})
+    call<Valuation>('inventoryValuation', asOf ? { asOf } : {})
       .then(setR)
       .catch(e => setErr(e.message))
       .finally(() => setLoading(false));
@@ -871,7 +1187,7 @@ function Valuation() {
   }, []);
 
   useEffect(() => {
-    call<P[]>('listProducts', {})
+    call<Product[]>('listProducts', {})
       .then(l => setCats(Object.fromEntries(l.map(x => [x.productId, x.category]))))
       .catch(() => {});
   }, []);
@@ -892,6 +1208,8 @@ function Valuation() {
     (n, x) => n + Math.round(x.qty * x.sellingPrice / 1000) - x.value,
     0
   );
+
+  const difference = r ? r.totalValue - r.ledgerValue : 0;
 
   const head = (k: typeof sort, label: string) => (
     <button
@@ -929,11 +1247,7 @@ function Valuation() {
         </button>
       </div>
 
-      {err && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {err}
-        </div>
-      )}
+      {err && <ErrorMessage>{err}</ErrorMessage>}
 
       {loading && !r && (
         <div className={panel + ' p-10 text-center text-sm text-slate-500'}>
@@ -974,13 +1288,15 @@ function Valuation() {
           </div>
 
           <div className={
-            'flex items-start gap-3 rounded-2xl border p-4 ' +
+            'flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ' +
             (r.matches
               ? 'border-emerald-200 bg-emerald-50'
               : 'border-red-200 bg-red-50')
           }>
-            <span className="text-xl">{r.matches ? '✓' : '⚠'}</span>
-            <div>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-xl">
+              {r.matches ? '✓' : '⚠'}
+            </span>
+            <div className="min-w-0 flex-1">
               <div className={'font-bold ' + (r.matches ? 'text-emerald-900' : 'text-red-900')}>
                 {r.matches
                   ? 'Inventory value matches the ledger'
@@ -991,6 +1307,9 @@ function Valuation() {
                   ? 'The reported stock value agrees with the inventory account.'
                   : 'The two values do not match. Review the difference and run reconciliation.'}
               </p>
+            </div>
+            <div className={'text-sm font-bold tabular-nums ' + (r.matches ? 'text-emerald-800' : 'text-red-800')}>
+              Difference: {bdt(difference)}
             </div>
           </div>
 
