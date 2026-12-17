@@ -56,8 +56,8 @@ export default function NavBar({ admin }: { admin: boolean }) {
 
   return (
     <div>
-      <button type="button" className="my-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 lg:hidden" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰ Menu</button>
-      <nav aria-label="Main" className={(menu ? 'flex' : 'hidden') + ' max-h-[70vh] flex-col overflow-y-auto pb-2 lg:flex lg:max-h-none lg:flex-row lg:items-center lg:gap-1 lg:overflow-visible lg:pb-0'}>
+      <button type="button" className="my-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 lg:hidden" aria-expanded={menu} aria-controls="primary-navigation" aria-label={menu ? "Close navigation menu" : "Open navigation menu"} onClick={() => setMenu(!menu)}>☰ {menu ? "Close" : "Menu"}</button>
+      <nav id="primary-navigation" aria-label="Main" className={(menu ? 'flex' : 'hidden') + ' max-h-[70vh] flex-col overflow-y-auto pb-2 lg:flex lg:max-h-none lg:flex-row lg:items-center lg:gap-1 lg:overflow-visible lg:pb-0'}>
         {GROUPS.map(g => {
           if (g.to) return <NavLink key={g.label} to={g.to} end={g.to === '/'} onClick={close} className={({ isActive }) => top + tone(isActive)}><Icon d={g.icon} />{g.label}</NavLink>;
           const items = g.items!.filter(i => admin || !i.admin);
