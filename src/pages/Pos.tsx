@@ -1,143 +1,1147 @@
+
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, call } from '../api/client';
 import { useAuth } from '../auth';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
 import { notWhole } from '../lib/units';
-import PayLines, { emptyLine, toPayload, type Method, type PayLine } from '../components/PayLines';
+import PayLines, {
+  emptyLine,
+  toPayload,
+  type Method,
+  type PayLine,
+} from '../components/PayLines';
 
-type Prod = { productId: string; sku: string; name: string; unit: string; category?: string; sellingPrice: number; qty: number; purchasePrice?: number };
-type Cust = { customerId: string; name: string; phone: string; isWalkIn: boolean; outstanding: number };
-type Line = { p: Prod; qty: string; price: string; disc: string };
-const FALLBACK: Method[] = [{ code: 'CASH', label: 'Cash' }, { code: 'BANK', label: 'Bank' }, { code: 'BKASH', label: 'bKash' }, { code: 'NAGAD', label: 'Nagad' }];   // used until the server list arrives
-const WALK = 'CUS-000001', box = 'rounded-md border border-slate-300 px-3 py-2', btn = 'rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-60';
+type Prod = {
+  productId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  category?: string;
+  sellingPrice: number;
+  qty: number;
+  purchasePrice?: number;
+};
 
-// ═══ POINT OF SALE ═══  The server prices and totals everything; this screen only says WHAT was sold and HOW it was paid.
+type Cust = {
+  customerId: string;
+  name: string;
+  phone: string;
+  isWalkIn: boolean;
+  outstanding: number;
+};
+
+type Line = {
+  p: Prod;
+  qty: string;
+  price: string;
+  disc: string;
+};
+
+const FALLBACK: Method[] = [
+  { code: 'CASH', label: 'Cash' },
+  { code: 'BANK', label: 'Bank' },
+  { code: 'BKASH', label: 'bKash' },
+  { code: 'NAGAD', label: 'Nagad' },
+];
+
+const WALK = 'CUS-000001';
+
+const inputClass =
+  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100';
+
+const primaryButton =
+  'rounded-xl bg-sky-700 px-4 py-3 font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50';
+
 export default function Pos() {
   const admin = useAuth().user?.role === 'ADMIN';
-  const [prods, setProds] = useState<Prod[]>([]); const [custs, setCusts] = useState<Cust[]>([]); const [methods, setMethods] = useState<Method[]>(FALLBACK);
-  const [q, setQ] = useState(''); const [cat, setCat] = useState('All'); const [pay, setPay] = useState(false); const [openId, setOpenId] = useState(''); const [loading, setLoading] = useState(true); const [cart, setCart] = useState<Line[]>([]); const [cid, setCid] = useState(WALK);
-  const [invDisc, setInvDisc] = useState(''); const [due, setDue] = useState(''); const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
-  const [quote, setQuote] = useState<any>(null); const [err, setErr] = useState(''); const [done, setDone] = useState<any>(null); const [busy, setBusy] = useState(false); const [inv, setInv] = useState<{ s: 'busy' | 'ready' | 'error'; d?: any; msg?: string } | null>(null);
+
+  const [prods, setProds] = useState<Prod[]>([]);
+  const [custs, setCusts] = useState<Cust[]>([]);
+  const [methods, setMethods] = useState<Method[]>(FALLBACK);
+
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('All');
+  const [pay, setPay] = useState(false);
+  const [openId, setOpenId] = useState('');
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [cart, setCart] = useState<Line[]>([]);
+  const [cid, setCid] = useState(WALK);
+
+  const [invDisc, setInvDisc] = useState('');
+  const [due, setDue] = useState('');
+  const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
+
+  const [quote, setQuote] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [inv, setInv] = useState<{
+    s: 'busy' | 'ready' | 'error';
+    d?: any;
+    msg?: string;
+  } | null>(null);
+
   const key = useRef(crypto.randomUUID());
-  const loadProds = () => call<Prod[]>('listProducts', {}).then(setProds).finally(() => setLoading(false));
+
+  async function loadProds() {
+    setLoading(true);
+    setLoadError('');
+
+    try {
+      const result = await call<Prod[]>('listProducts', {});
+      setProds(result);
+    } catch (e: any) {
+      setLoadError(e.message || 'Could not load products.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    loadProds(); call<Cust[]>('listCustomers', {}).then(setCusts);
-    call<Method[]>('listPaymentMethods', {}).then(m => { setMethods(m); setPays([emptyLine(m[0]?.code)]); }).catch(() => { /* older backend: keep the built-in list */ });
+    loadProds();
+
+    call<Cust[]>('listCustomers', {})
+      .then(setCusts)
+      .catch((e: any) => setErr('Could not load customers: ' + e.message));
+
+    call<Method[]>('listPaymentMethods', {})
+      .then(m => {
+        if (m.length) {
+          setMethods(m);
+          setPays([emptyLine(m[0].code)]);
+        }
+      })
+      .catch(() => {
+        // Keep the built-in payment methods for older backends.
+      });
   }, []);
 
-  // What the server needs to price the sale.
+  // Build the sale payload. The server remains responsible for final pricing.
   function payload(): any | null {
     const items: any[] = [];
+
     for (const l of cart) {
-      const qty = parseQty(l.qty); if (!qty || notWhole(l.p.unit, qty)) return null;
-      const disc = l.disc.trim() ? parseBdt(l.disc) : 0; if (disc === null) return null;
-      const it: any = { productId: l.p.productId, qty }; if (disc) it.discount = disc;
-      if (admin) { const pr = parseBdt(l.price); if (pr === null) return null; if (pr !== l.p.sellingPrice) it.unitPrice = pr; }   // only an Admin may change a price
-      items.push(it);
+      const qty = parseQty(l.qty);
+
+      if (!qty || notWhole(l.p.unit, qty)) return null;
+
+      const disc = l.disc.trim() ? parseBdt(l.disc) : 0;
+      if (disc === null) return null;
+
+      const item: any = {
+        productId: l.p.productId,
+        qty,
+      };
+
+      if (disc) item.discount = disc;
+
+      if (admin) {
+        const price = parseBdt(l.price);
+        if (price === null) return null;
+        if (price !== l.p.sellingPrice) item.unitPrice = price;
+      }
+
+      items.push(item);
     }
-    const inv = invDisc.trim() ? parseBdt(invDisc) : 0; if (inv === null) return null;
-    const b: any = { customerId: cid, items }; if (inv) b.invoiceDiscount = inv;
-    return b;
+
+    const invoiceDiscount = invDisc.trim() ? parseBdt(invDisc) : 0;
+    if (invoiceDiscount === null) return null;
+
+    const body: any = {
+      customerId: cid,
+      items,
+    };
+
+    if (invoiceDiscount) body.invoiceDiscount = invoiceDiscount;
+
+    return body;
   }
-  // Exact total from the server (VAT, discounts, rounding), refreshed shortly after every change.
+
+  // Request the server's exact quote after the bill changes.
   useEffect(() => {
-    key.current = crypto.randomUUID();                       // any change = a new sale attempt, so a retry can never reuse an old key
-    setQuote(null); if (!cart.length) return; const b = payload(); if (!b) return;
-    let stale = false;   // ignore a reply that arrives after the bill has changed
-    const t = setTimeout(() => { call('quoteSale', b).then(r => { if (stale) return; setQuote(r); setErr(''); }).catch((e: any) => !stale && setErr(e.message + (/Unknown action/.test(e.message) ? ' The backend is out of date: replace the Code file and deploy a new version.' : ''))); }, 400);
-    return () => { stale = true; clearTimeout(t); };
+    key.current = crypto.randomUUID();
+    setQuote(null);
+
+    if (!cart.length) return;
+
+    const body = payload();
+    if (!body) return;
+
+    let stale = false;
+
+    const timer = setTimeout(() => {
+      call('quoteSale', body)
+        .then(result => {
+          if (stale) return;
+          setQuote(result);
+          setErr('');
+        })
+        .catch((e: any) => {
+          if (stale) return;
+
+          setErr(
+            e.message +
+              (/Unknown action/.test(e.message)
+                ? ' The backend may need to be updated and redeployed.'
+                : ''),
+          );
+        });
+    }, 400);
+
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   }, [cart, cid, invDisc]);
-  useEffect(() => { key.current = crypto.randomUUID(); }, [pays, due]);
+
+  useEffect(() => {
+    key.current = crypto.randomUUID();
+  }, [pays, due]);
 
   const catOf = (p: Prod) => p.category?.trim() || 'Other';
-  const cats = ['All', ...Array.from(new Set(prods.map(catOf))).sort()];
-  const shown = prods.filter(p => (cat === 'All' || catOf(p) === cat) && (p.name + ' ' + p.sku).toLowerCase().includes(q.trim().toLowerCase()));
-  const add = (p: Prod) => { setDone(null); setQ(''); setPay(false); setTimeout(() => document.getElementById('line-' + p.productId)?.scrollIntoView({ block: 'nearest' }), 50); setCart(c => { const i = c.findIndex(l => l.p.productId === p.productId);
-    return i >= 0 ? c.map((l, j) => (j === i ? { ...l, qty: String((parseQty(l.qty) || 0) / 1000 + 1) } : l)) : [...c, { p, qty: '1', price: (p.sellingPrice / 100).toFixed(2), disc: '' }]; }); };
-  const setLine = (i: number, k: 'qty' | 'price' | 'disc', v: string) => setCart(cart.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
-  const step = (i: number, by: number) => { const n = (parseQty(cart[i].qty) || 0) + by * 1000; if (n > 0) setLine(i, 'qty', String(n / 1000)); };
-  const pp = toPayload(pays), paid = pp.ok ? pp.total : 0;
-  // Instant estimate (price × qty − discounts). The server's quote replaces it as soon as it arrives and adds VAT when VAT is on.
-  const lineEst = (l: Line): number => { const price = admin ? (parseBdt(l.price) ?? l.p.sellingPrice) : l.p.sellingPrice; const d = l.disc.trim() ? (parseBdt(l.disc) || 0) : 0; return Math.round((parseQty(l.qty) || 0) * price / 1000) - d; };
-  const estimate = (): number | null => { if (!payload()) return null; return cart.reduce((s, l) => s + lineEst(l), 0) - (invDisc.trim() ? (parseBdt(invDisc) || 0) : 0); };
-  const total = quote ? quote.total : estimate(), dueAmt = total === null ? null : total - paid;
 
-  // The PDF is built AFTER the sale is saved. If that fails the sale still stands and you can retry.
+  const cats = [
+    'All',
+    ...Array.from(new Set(prods.map(catOf))).sort(),
+  ];
+
+  const shown = prods.filter(p => {
+    const matchesCategory = cat === 'All' || catOf(p) === cat;
+    const searchText = (p.name + ' ' + p.sku).toLowerCase();
+    const matchesSearch = searchText.includes(q.trim().toLowerCase());
+
+    return matchesCategory && matchesSearch;
+  });
+
+  function add(p: Prod) {
+    setDone(null);
+    setQ('');
+    setPay(false);
+
+    setCart(current => {
+      const index = current.findIndex(
+        line => line.p.productId === p.productId,
+      );
+
+      if (index >= 0) {
+        return current.map((line, i) =>
+          i === index
+            ? {
+                ...line,
+                qty: String((parseQty(line.qty) || 0) / 1000 + 1),
+              }
+            : line,
+        );
+      }
+
+      return [
+        ...current,
+        {
+          p,
+          qty: '1',
+          price: (p.sellingPrice / 100).toFixed(2),
+          disc: '',
+        },
+      ];
+    });
+  }
+
+  function setLine(
+    index: number,
+    field: 'qty' | 'price' | 'disc',
+    value: string,
+  ) {
+    setCart(current =>
+      current.map((line, i) =>
+        i === index ? { ...line, [field]: value } : line,
+      ),
+    );
+  }
+
+  function step(index: number, by: number) {
+    const current = parseQty(cart[index].qty) || 0;
+    const next = current + by * 1000;
+
+    if (next > 0) {
+      setLine(index, 'qty', String(next / 1000));
+    }
+  }
+
+  const pp = toPayload(pays);
+  const paid = pp.ok ? pp.total : 0;
+
+  function lineEst(line: Line): number {
+    const price = admin
+      ? parseBdt(line.price) ?? line.p.sellingPrice
+      : line.p.sellingPrice;
+
+    const discount = line.disc.trim()
+      ? parseBdt(line.disc) || 0
+      : 0;
+
+    return (
+      Math.round((parseQty(line.qty) || 0) * price / 1000) -
+      discount
+    );
+  }
+
+  function estimate(): number | null {
+    if (!payload()) return null;
+
+    return (
+      cart.reduce((sum, line) => sum + lineEst(line), 0) -
+      (invDisc.trim() ? parseBdt(invDisc) || 0 : 0)
+    );
+  }
+
+  const total = quote ? quote.total : estimate();
+  const dueAmt = total === null ? null : total - paid;
+
   function prepareInvoice(saleId: string) {
     setInv({ s: 'busy' });
-    call('getInvoice', { saleId }).then(d => setInv({ s: 'ready', d })).catch((e: any) => setInv({ s: 'error', msg: e.message }));
-  }
-  async function sell() {
-    setErr(''); const b = payload();
-    if (!b) return setErr('Check quantities, prices and discounts (numbers only).'); if (!pp.ok) return setErr(pp.error);
-    setBusy(true);
-    try {
-      const r = await call('createSale', { ...b, payments: pp.lines, dueDate: due || undefined }, key.current);
-      setDone(r); setPay(false); prepareInvoice(r.saleId); setCart([]); setInvDisc(''); setDue(''); setPays([emptyLine(methods[0]?.code)]); setCid(WALK); loadProds();
-    } catch (e: any) {
-      setErr(e.message + (e instanceof ApiError && e.code === 'NETWORK' ? ' Press Sell again once. The same key means it cannot be saved twice.' : ''));
-    } finally { setBusy(false); }
+
+    call('getInvoice', { saleId })
+      .then(data => setInv({ s: 'ready', d: data }))
+      .catch((e: any) => setInv({ s: 'error', msg: e.message }));
   }
 
+  async function sell() {
+    setErr('');
+
+    const body = payload();
+
+    if (!body) {
+      setErr('Check quantities, prices and discounts. Please enter valid numbers.');
+      return;
+    }
+
+    if (!pp.ok) {
+      setErr(pp.error);
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await call(
+        'createSale',
+        {
+          ...body,
+          payments: pp.lines,
+          dueDate: due || undefined,
+        },
+        key.current,
+      );
+
+      setDone(result);
+      setPay(false);
+      prepareInvoice(result.saleId);
+
+      setCart([]);
+      setInvDisc('');
+      setDue('');
+      setPays([emptyLine(methods[0]?.code)]);
+      setCid(WALK);
+
+      loadProds();
+    } catch (e: any) {
+      setErr(
+        e.message +
+          (e instanceof ApiError && e.code === 'NETWORK'
+            ? ' You can try Sell again. The same request key prevents duplicate saving.'
+            : ''),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cartCount = cart.length;
+  const cartQuantity = cart.reduce(
+    (sum, line) => sum + (parseQty(line.qty) || 0),
+    0,
+  );
+
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Sell</h2>
-      {done && <div className="rounded-md bg-green-50 p-3 text-green-900">Sale saved. Invoice <b>{done.invoiceNo}</b>: total {bdt(done.total)}, paid {bdt(done.paid)}{done.due > 0 && <>, <b>due {bdt(done.due)}</b> (by {done.dueDate})</>}.
-        <div className="mt-2">{inv?.s === 'busy' && <span>Preparing invoice PDF…</span>}{inv?.s === 'ready' && <button className="underline" onClick={() => downloadPdf(inv.d.base64, inv.d.name)}>Download invoice (PDF)</button>}
-          {inv?.s === 'error' && <span>Invoice not ready ({inv.msg}) <button className="underline" onClick={() => prepareInvoice(done.saleId)}>Retry invoice</button></span>}</div></div>}
-      {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
-        <section className="space-y-3">
-          <input className={box + ' w-full'} placeholder="Search by name or code" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { const first = shown.find(p => p.qty > 0); if (e.key === 'Enter' && q.trim() && first) add(first); }} />
-          <div className="flex gap-2 overflow-x-auto pb-1">{cats.map(c => <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}
-            className={'whitespace-nowrap rounded-full border px-3 py-1 text-sm ' + (cat === c ? 'border-sky-700 bg-sky-700 text-white' : 'border-sky-200 bg-white')}>{c}</button>)}</div>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">{shown.map(p => (
-            <button key={p.productId} type="button" disabled={p.qty <= 0} onClick={() => add(p)} className="flex flex-col gap-1 rounded-lg border border-sky-200 bg-white p-3 text-left hover:border-sky-600 disabled:opacity-50">
-              <span className="font-medium">{p.name}{cart.some(l => l.p.productId === p.productId) && <span className="ml-1 rounded bg-sky-700 px-1.5 text-xs text-white">✓ {cart.find(l => l.p.productId === p.productId)!.qty}</span>}</span><span className="text-xs text-slate-500">{p.sku}</span>
-              <span className="mt-auto font-semibold text-sky-800">{bdt(p.sellingPrice)}</span>
-              <span className="text-xs text-slate-500">{p.qty > 0 ? qtyFmt(p.qty) + ' ' + p.unit + ' in stock' : 'Out of stock'}</span></button>))}</div>
-          {!shown.length && <p className="text-slate-500">{loading ? 'Loading products…' : 'No products to show.'}</p>}
-        </section>
-        <section id="bill" className="flex max-h-[85vh] flex-col gap-2 rounded-lg border border-sky-200 bg-white p-3 lg:sticky lg:top-2 lg:max-h-[calc(100vh-1rem)]">
-          <h3 className="font-semibold">{pay ? 'Payment' : 'Current bill'} <span className="text-sm font-normal text-slate-500">({cart.length} items)</span></h3>
-          {!cart.length && <p className="text-sm text-slate-500">Choose a product to start the bill.</p>}
-          <div className="min-h-0 flex-1 overflow-y-auto">
-          {!pay && cart.map((l, i) => { const lt = quote?.lines?.[i]?.lineGross, id = l.p.productId, cost = l.p.purchasePrice || 0;
-            const warn = [notWhole(l.p.unit, parseQty(l.qty)) && l.p.unit + ' must be a whole number', (parseQty(l.qty) || 0) > l.p.qty && 'More than stock (' + qtyFmt(l.p.qty) + ')', admin && cost > 0 && (parseBdt(l.price) ?? 0) < cost && 'Price is below purchase price', lineEst(l) < 0 && 'Discount is more than the line'].filter(Boolean).join(' · ');
-            return (
-            <div key={id} id={'line-' + id} className="border-b border-sky-100 py-2 text-sm">
-              <div className="flex justify-between gap-2"><button type="button" className="text-left font-medium" aria-expanded={openId === id} onClick={() => setOpenId(openId === id ? '' : id)}>{i + 1}. {l.p.name} {openId === id ? '▴' : '▾'}</button><b>{bdt(lt === undefined ? lineEst(l) : lt)}</b></div>
-              <div className="flex items-center gap-1"><button type="button" aria-label="Less" className="rounded border px-2.5 py-1" onClick={() => step(i, -1)}>−</button>
-                <input aria-label={'Quantity of ' + l.p.name} className="w-16 rounded border border-slate-300 py-1 text-center" inputMode="decimal" value={l.qty} onChange={e => setLine(i, 'qty', e.target.value)} />
-                <button type="button" aria-label="More" className="rounded border px-2.5 py-1" onClick={() => step(i, 1)}>+</button>
-                <span className="ml-1 text-slate-500">× {l.price}</span>
-                <button type="button" className="ml-auto underline" onClick={() => setCart(cart.filter((_, j) => j !== i))}>Remove</button></div>
-              {openId === id && <div className="mt-1 grid grid-cols-2 gap-2">
-                <label>Price ৳<input className={box + ' w-full'} inputMode="decimal" disabled={!admin} value={l.price} onChange={e => setLine(i, 'price', e.target.value)} /></label>
-                <label>Discount ৳<input className={box + ' w-full'} inputMode="decimal" value={l.disc} onChange={e => setLine(i, 'disc', e.target.value)} /></label></div>}
-              {warn && <p className="text-amber-700">⚠ {warn}</p>}
-            </div>); })}
-          {pay && !!cart.length && <div className="space-y-2">
-            <label className="block text-sm">Customer<select className={box + ' w-full'} value={cid} onChange={e => setCid(e.target.value)}>{custs.map(c => <option key={c.customerId} value={c.customerId}>{c.name}{c.phone ? ' · ' + c.phone : ''}{c.outstanding ? ' (owes ' + bdt(c.outstanding) + ')' : ''}</option>)}</select></label>
-            <label className="block text-sm">Invoice discount ৳<input className={box + ' w-full'} inputMode="decimal" value={invDisc} onChange={e => setInvDisc(e.target.value)} /></label>
-            {dueAmt !== null && dueAmt > 0 && <label className="block text-sm">Due date (default: customer's credit days)<input type="date" className={box + ' w-full'} value={due} onChange={e => setDue(e.target.value)} /></label>}
-            <div className="text-sm">Full payment by:</div>
-            <div className="grid grid-cols-4 gap-2">{methods.map(m => <button key={m.code} type="button" disabled={total === null} className="rounded-md border border-sky-300 bg-sky-50 py-2 text-sm"
-              onClick={() => setPays([{ ...emptyLine(m.code), amount: ((total || 0) / 100).toFixed(2) }])}>{m.label}</button>)}</div>
-            <PayLines methods={methods} lines={pays} onChange={setPays} />
-            <div className="text-sm">Paid {bdt(paid)}{dueAmt !== null && (dueAmt > 0 ? <b className="text-amber-700"> · Due {bdt(dueAmt)} (credit)</b> : dueAmt < 0 ? <b className="text-red-700"> · Paid more than the total</b> : ' · Fully paid')}</div>
-          </div>}
+    <div className="space-y-5 pb-24 xl:pb-4">
+      {/* Page heading */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-medium text-sky-700">
+            POINT OF SALE
           </div>
-          {!!cart.length && <div className="space-y-2 border-t border-sky-200 pt-2">
-            <div className="text-xl">Total <b>{total === null ? '…' : bdt(total)}</b>{total !== null && !quote && <span className="text-sm text-slate-500"> (estimate)</span>}{quote?.vatTotal > 0 && <span className="text-sm text-slate-500"> (incl. VAT {bdt(quote.vatTotal)})</span>}</div>
-            {(total === null || total < 0) && <p role="alert" className="text-sm text-red-700">Check quantity, price and discount.</p>}
-            {!pay ? <button type="button" className={btn + ' w-full'} disabled={total === null || total < 0} onClick={() => setPay(true)}>Continue to payment</button>
-              : <div className="flex gap-2"><button type="button" className="underline" onClick={() => setPay(false)}>Back to items</button><button className={btn + ' flex-1'} disabled={busy || total === null || total < 0} onClick={sell}>{busy ? 'Saving…' : 'Sell'}</button></div>}
-          </div>}
+          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+            New sale
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Select products, prepare the bill and collect payment.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-lg">
+            🛒
+          </span>
+          <div>
+            <div className="text-xs text-slate-500">Items in bill</div>
+            <div className="font-bold text-slate-900">{cartCount}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Successful sale */}
+      {done && (
+        <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-green-900">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-bold">Sale saved successfully</div>
+              <div className="mt-1 text-sm">
+                Invoice <b>{done.invoiceNo}</b>
+                {' · '}Total {bdt(done.total)}
+                {' · '}Paid {bdt(done.paid)}
+                {done.due > 0 && (
+                  <>
+                    {' · '}Due <b>{bdt(done.due)}</b>
+                    {done.dueDate && ` by ${done.dueDate}`}
+                  </>
+                )}
+              </div>
+            </div>
+
+            <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-semibold">
+              Completed
+            </span>
+          </div>
+
+          <div className="mt-3 text-sm">
+            {inv?.s === 'busy' && 'Preparing invoice PDF…'}
+
+            {inv?.s === 'ready' && (
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => downloadPdf(inv.d.base64, inv.d.name)}
+              >
+                Download invoice (PDF)
+              </button>
+            )}
+
+            {inv?.s === 'error' && (
+              <span>
+                Invoice not ready ({inv.msg}).{' '}
+                <button
+                  type="button"
+                  className="font-semibold underline"
+                  onClick={() => prepareInvoice(done.saleId)}
+                >
+                  Retry invoice
+                </button>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {err && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <b className="mr-1">Please check:</b>
+          {err}
+        </div>
+      )}
+
+      {/* Main POS workspace */}
+      <div className="grid items-start gap-4 xl:grid-cols-[190px_minmax(0,1fr)_390px]">
+        {/* Category navigation */}
+        <aside className="hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm xl:block">
+          <div className="px-2 pb-3 pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">
+            Categories
+          </div>
+
+          <div className="space-y-1">
+            {cats.map(category => {
+              const count =
+                category === 'All'
+                  ? prods.length
+                  : prods.filter(p => catOf(p) === category).length;
+
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={cat === category}
+                  onClick={() => setCat(category)}
+                  className={
+                    'flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition ' +
+                    (cat === category
+                      ? 'bg-sky-700 font-semibold text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900')
+                  }
+                >
+                  <span className="truncate">{category}</span>
+                  <span
+                    className={
+                      'ml-2 rounded-lg px-2 py-0.5 text-xs ' +
+                      (cat === category
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-500')
+                    }
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Product catalogue */}
+        <section className="min-w-0 space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="relative min-w-0 flex-1">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                  ⌕
+                </span>
+
+                <input
+                  className={inputClass + ' pl-10'}
+                  placeholder="Search product name or SKU..."
+                  value={q}
+                  onChange={e => setQ(e.target.value)}
+                  onKeyDown={e => {
+                    const first = shown.find(p => p.qty > 0);
+
+                    if (e.key === 'Enter' && q.trim() && first) {
+                      add(first);
+                    }
+                  }}
+                />
+              </div>
+
+              {q && (
+                <button
+                  type="button"
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50"
+                  onClick={() => setQ('')}
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+
+            {/* Mobile and tablet category filters */}
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 xl:hidden">
+              {cats.map(category => (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={cat === category}
+                  onClick={() => setCat(category)}
+                  className={
+                    'whitespace-nowrap rounded-full border px-3 py-2 text-xs font-semibold transition ' +
+                    (cat === category
+                      ? 'border-sky-700 bg-sky-700 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300')
+                  }
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-slate-800">
+                {cat === 'All' ? 'All products' : cat}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {shown.length} product{shown.length === 1 ? '' : 's'} found
+              </p>
+            </div>
+
+            <span className="rounded-lg bg-white px-3 py-2 text-xs text-slate-500 shadow-sm">
+              Select a product to add it
+            </span>
+          </div>
+
+          {loading && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Loading your products…
+            </div>
+          )}
+
+          {!loading && loadError && (
+            <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+              <b>Products could not be loaded.</b>
+              <p className="mt-1">{loadError}</p>
+              <button
+                type="button"
+                className="mt-3 rounded-lg bg-red-700 px-4 py-2 font-semibold text-white hover:bg-red-800"
+                onClick={loadProds}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {!loading && !loadError && shown.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+              <div className="text-3xl">🔎</div>
+              <div className="mt-3 font-semibold text-slate-700">
+                No products found
+              </div>
+              <p className="mt-1 text-sm text-slate-500">
+                Try another search or choose a different category.
+              </p>
+              <button
+                type="button"
+                className="mt-3 text-sm font-semibold text-sky-700 underline"
+                onClick={() => {
+                  setQ('');
+                  setCat('All');
+                }}
+              >
+                Show all products
+              </button>
+            </div>
+          )}
+
+          {!loading && !loadError && shown.length > 0 && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+              {shown.map(product => {
+                const selected = cart.find(
+                  line => line.p.productId === product.productId,
+                );
+
+                const available = product.qty > 0;
+
+                return (
+                  <button
+                    key={product.productId}
+                    type="button"
+                    disabled={!available}
+                    onClick={() => add(product)}
+                    className={
+                      'group flex min-h-40 flex-col rounded-2xl border bg-white p-3 text-left shadow-sm transition sm:min-h-44 sm:p-4 ' +
+                      (available
+                        ? 'border-slate-200 hover:-translate-y-0.5 hover:border-sky-400 hover:shadow-md'
+                        : 'cursor-not-allowed border-slate-100 opacity-60')
+                    }
+                  >
+                    <div className="flex w-full items-start justify-between gap-2">
+                      <span className="line-clamp-2 text-sm font-bold leading-snug text-slate-800 sm:text-base">
+                        {product.name}
+                      </span>
+
+                      {selected && (
+                        <span className="shrink-0 rounded-lg bg-sky-700 px-2 py-1 text-xs font-bold text-white">
+                          {selected.qty}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-2 text-xs text-slate-400">
+                      {product.sku}
+                    </div>
+
+                    <div className="mt-3">
+                      <span className="inline-block rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-500">
+                        {catOf(product)}
+                      </span>
+                    </div>
+
+                    <div className="mt-auto flex items-end justify-between gap-2 pt-4">
+                      <div>
+                        <div className="text-lg font-extrabold tracking-tight text-sky-800">
+                          {bdt(product.sellingPrice)}
+                        </div>
+                        <div
+                          className={
+                            'mt-1 text-xs font-medium ' +
+                            (available ? 'text-green-700' : 'text-red-600')
+                          }
+                        >
+                          {available
+                            ? qtyFmt(product.qty) + ' ' + product.unit + ' available'
+                            : 'Out of stock'}
+                        </div>
+                      </div>
+
+                      <span
+                        className={
+                          'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xl transition ' +
+                          (available
+                            ? 'bg-sky-50 text-sky-700 group-hover:bg-sky-700 group-hover:text-white'
+                            : 'bg-slate-100 text-slate-400')
+                        }
+                      >
+                        +
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Checkout panel */}
+        <section
+          id="bill"
+          className="flex min-h-[420px] max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]"
+        >
+          <div className="bg-slate-900 px-4 py-4 text-white sm:px-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Checkout
+                </div>
+                <h3 className="mt-1 text-lg font-bold">
+                  {pay ? 'Payment details' : 'Current bill'}
+                </h3>
+              </div>
+
+              <div className="rounded-xl bg-white/10 px-3 py-2 text-center">
+                <div className="text-lg font-bold">{cartCount}</div>
+                <div className="text-[10px] text-slate-300">LINES</div>
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between text-xs text-slate-300">
+              <span>{cartQuantity ? qtyFmt(cartQuantity) + ' total units' : 'No items yet'}</span>
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  className="text-slate-300 underline hover:text-white"
+                  onClick={() => {
+                    setCart([]);
+                    setPay(false);
+                    setOpenId('');
+                  }}
+                >
+                  Clear bill
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!cart.length && (
+            <div className="flex flex-1 flex-col items-center justify-center px-5 py-12 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-50 text-3xl">
+                🛒
+              </div>
+              <h4 className="mt-4 font-bold text-slate-800">
+                Your bill is empty
+              </h4>
+              <p className="mt-1 max-w-52 text-sm text-slate-500">
+                Choose a product from the catalogue to start a new sale.
+              </p>
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+            {/* Cart items */}
+            {!pay &&
+              cart.map((line, index) => {
+                const id = line.p.productId;
+                const lineTotal =
+                  quote?.lines?.[index]?.lineGross ?? lineEst(line);
+
+                const quantity = parseQty(line.qty);
+                const cost = line.p.purchasePrice || 0;
+
+                const warnings = [
+                  notWhole(line.p.unit, quantity) &&
+                    line.p.unit + ' must be a whole number',
+                  quantity !== null &&
+                    quantity > line.p.qty &&
+                    'More than available stock (' + qtyFmt(line.p.qty) + ')',
+                  admin &&
+                    cost > 0 &&
+                    (parseBdt(line.price) ?? 0) < cost &&
+                    'Price is below purchase price',
+                  lineEst(line) < 0 &&
+                    'Discount is more than the line total',
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+
+                return (
+                  <div
+                    key={id}
+                    id={'line-' + id}
+                    className="border-b border-slate-100 py-4 first:pt-0"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        className="min-w-0 text-left"
+                        aria-expanded={openId === id}
+                        onClick={() =>
+                          setOpenId(openId === id ? '' : id)
+                        }
+                      >
+                        <span className="block truncate text-sm font-bold text-slate-800">
+                          {line.p.name}
+                        </span>
+                        <span className="mt-1 block text-xs text-slate-400">
+                          {line.p.sku}
+                        </span>
+                      </button>
+
+                      <div className="shrink-0 text-right">
+                        <div className="font-bold text-slate-900">
+                          {bdt(lineTotal)}
+                        </div>
+                        <button
+                          type="button"
+                          className="mt-1 text-xs font-medium text-red-600 hover:text-red-800"
+                          onClick={() =>
+                            setCart(current =>
+                              current.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1">
+                        <button
+                          type="button"
+                          aria-label={'Decrease ' + line.p.name}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg font-semibold text-slate-600 hover:bg-white"
+                          onClick={() => step(index, -1)}
+                        >
+                          −
+                        </button>
+
+                        <input
+                          aria-label={'Quantity of ' + line.p.name}
+                          className="w-14 bg-transparent text-center text-sm font-bold text-slate-800 outline-none"
+                          inputMode="decimal"
+                          value={line.qty}
+                          onChange={e =>
+                            setLine(index, 'qty', e.target.value)
+                          }
+                        />
+
+                        <button
+                          type="button"
+                          aria-label={'Increase ' + line.p.name}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg font-semibold text-slate-600 hover:bg-white"
+                          onClick={() => step(index, 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <span className="text-xs text-slate-400">
+                        {bdt(
+                          admin
+                            ? parseBdt(line.price) ?? line.p.sellingPrice
+                            : line.p.sellingPrice,
+                        )}{' '}
+                        / {line.p.unit}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="mt-2 text-xs font-semibold text-sky-700 hover:text-sky-900"
+                      onClick={() =>
+                        setOpenId(openId === id ? '' : id)
+                      }
+                    >
+                      {openId === id
+                        ? 'Hide price and discount'
+                        : 'Edit price and discount'}
+                    </button>
+
+                    {openId === id && (
+                      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3">
+                        <label className="text-xs font-medium text-slate-600">
+                          Price (৳)
+                          <input
+                            className={inputClass + ' mt-1'}
+                            inputMode="decimal"
+                            disabled={!admin}
+                            value={line.price}
+                            onChange={e =>
+                              setLine(index, 'price', e.target.value)
+                            }
+                          />
+                        </label>
+
+                        <label className="text-xs font-medium text-slate-600">
+                          Discount (৳)
+                          <input
+                            className={inputClass + ' mt-1'}
+                            inputMode="decimal"
+                            value={line.disc}
+                            onChange={e =>
+                              setLine(index, 'disc', e.target.value)
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {warnings && (
+                      <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+                        ⚠ {warnings}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+
+            {/* Payment form */}
+            {pay && !!cart.length && (
+              <div className="space-y-4">
+                <div>
+                  <h4 className="font-bold text-slate-800">
+                    Customer information
+                  </h4>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Choose who this sale is for.
+                  </p>
+                </div>
+
+                <label className="block text-sm font-medium text-slate-700">
+                  Customer
+                  <select
+                    className={inputClass + ' mt-1'}
+                    value={cid}
+                    onChange={e => setCid(e.target.value)}
+                  >
+                    {custs.map(customer => (
+                      <option
+                        key={customer.customerId}
+                        value={customer.customerId}
+                      >
+                        {customer.name}
+                        {customer.phone ? ' · ' + customer.phone : ''}
+                        {customer.outstanding
+                          ? ' (owes ' + bdt(customer.outstanding) + ')'
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block text-sm font-medium text-slate-700">
+                  Invoice discount (৳)
+                  <input
+                    className={inputClass + ' mt-1'}
+                    inputMode="decimal"
+                    value={invDisc}
+                    onChange={e => setInvDisc(e.target.value)}
+                    placeholder="0.00"
+                  />
+                </label>
+
+                {dueAmt !== null && dueAmt > 0 && (
+                  <label className="block text-sm font-medium text-slate-700">
+                    Due date
+                    <span className="mt-1 block text-xs font-normal text-slate-400">
+                      Leave blank to use the customer's credit terms.
+                    </span>
+                    <input
+                      type="date"
+                      className={inputClass + ' mt-1'}
+                      value={due}
+                      onChange={e => setDue(e.target.value)}
+                    />
+                  </label>
+                )}
+
+                <div className="border-t border-slate-100 pt-4">
+                  <h4 className="font-bold text-slate-800">
+                    Payment method
+                  </h4>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Select a shortcut to fill the full amount, or split the payment.
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {methods.map(method => (
+                      <button
+                        key={method.code}
+                        type="button"
+                        disabled={total === null}
+                        className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-3 text-sm font-semibold text-sky-800 transition hover:border-sky-500 hover:bg-sky-100 disabled:opacity-50"
+                        onClick={() =>
+                          setPays([
+                            {
+                              ...emptyLine(method.code),
+                              amount: ((total || 0) / 100).toFixed(2),
+                            },
+                          ])
+                        }
+                      >
+                        {method.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-4">
+                  <h4 className="mb-3 font-bold text-slate-800">
+                    Payment breakdown
+                  </h4>
+
+                  <PayLines
+                    methods={methods}
+                    lines={pays}
+                    onChange={setPays}
+                  />
+
+                  <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Paid</span>
+                      <b>{bdt(paid)}</b>
+                    </div>
+
+                    {dueAmt !== null && (
+                      <div className="mt-2 flex justify-between">
+                        <span className="text-slate-500">
+                          {dueAmt > 0 ? 'Remaining due' : 'Balance'}
+                        </span>
+                        <b
+                          className={
+                            dueAmt > 0
+                              ? 'text-amber-700'
+                              : dueAmt < 0
+                                ? 'text-red-700'
+                                : 'text-green-700'
+                          }
+                        >
+                          {bdt(Math.abs(dueAmt))}
+                        </b>
+                      </div>
+                    )}
+
+                    {dueAmt !== null && dueAmt < 0 && (
+                      <p className="mt-2 text-xs text-red-700">
+                        Payment is greater than the sale total.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bill total and actions */}
+          {!!cart.length && (
+            <div className="border-t border-slate-200 bg-slate-50 p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm text-slate-500">
+                    {quote ? 'Sale total' : 'Estimated total'}
+                  </div>
+                  {quote?.vatTotal > 0 && (
+                    <div className="mt-1 text-xs text-slate-400">
+                      Includes VAT {bdt(quote.vatTotal)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-right text-2xl font-extrabold tracking-tight text-slate-900">
+                  {total === null ? '—' : bdt(total)}
+                </div>
+              </div>
+
+              {total === null || total < 0 ? (
+                <p className="mt-2 text-xs text-red-700">
+                  Check quantities, prices and discounts before continuing.
+                </p>
+              ) : (
+                !quote && (
+                  <p className="mt-2 text-xs text-slate-400">
+                    Waiting for the server's final quote…
+                  </p>
+                )
+              )}
+
+              {!pay ? (
+                <button
+                  type="button"
+                  className={primaryButton + ' mt-4 w-full'}
+                  disabled={total === null || total < 0}
+                  onClick={() => setPay(true)}
+                >
+                  Continue to payment →
+                </button>
+              ) : (
+                <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
+                  <button
+                    type="button"
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                    onClick={() => setPay(false)}
+                  >
+                    Back
+                  </button>
+
+                  <button
+                    type="button"
+                    className={primaryButton}
+                    disabled={
+                      busy ||
+                      total === null ||
+                      total < 0 ||
+                      !pp.ok ||
+                      dueAmt === null ||
+                      dueAmt < 0
+                    }
+                    onClick={sell}
+                  >
+                    {busy ? 'Saving sale…' : '✓ Complete sale'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       </div>
-      {!!cart.length && <button type="button" className="sticky bottom-2 w-full rounded-md bg-sky-800 py-3 text-white shadow-lg lg:hidden" onClick={() => document.getElementById('bill')?.scrollIntoView()}>View bill · {cart.length} items · {total === null ? '…' : bdt(total)}</button>}
+
+      {/* Mobile bill shortcut */}
+      {!!cart.length && (
+        <button
+          type="button"
+          className="fixed bottom-3 left-3 right-3 z-20 flex items-center justify-between rounded-2xl bg-slate-900 px-4 py-3 text-left text-white shadow-xl xl:hidden"
+          onClick={() =>
+            document.getElementById('bill')?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'start',
+            })
+          }
+        >
+          <span>
+            <span className="block text-sm font-bold">
+              View bill · {cartCount} items
+            </span>
+            <span className="text-xs text-slate-300">
+              Open checkout
+            </span>
+          </span>
+
+          <span className="text-lg font-extrabold">
+            {total === null ? '—' : bdt(total)}
+          </span>
+        </button>
+      )}
     </div>
   );
 }
