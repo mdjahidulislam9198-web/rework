@@ -19,6 +19,7 @@ import Inventory from './pages/Inventory';
 import Pos from './pages/Pos';
 import Customers from './pages/Customers';
 import Sales from './pages/Sales';
+import OpeningBalances from './pages/OpeningBalances';
 
 // ═══ Session countdown: logs out cleanly when the 6-hour session ends ═══
 function Countdown() {
@@ -88,6 +89,7 @@ export default function App() {
         <Route path="expenses" element={<AdminOnly><Expenses /></AdminOnly>} />
         <Route path="payables" element={<AdminOnly><Payables /></AdminOnly>} />
         <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
+        <Route path="opening" element={<AdminOnly><OpeningBalances /></AdminOnly>} />
         <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
         <Route path="account" element={<Account />} />
       </Route>
