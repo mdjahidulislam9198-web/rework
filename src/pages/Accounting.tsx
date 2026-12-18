@@ -185,6 +185,7 @@ function Report({ tab }: { tab: string }) {
   const [report, setReport] = useState<ReportTable | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const requestRef = useRef(0);
 
   const asOf = tab === 'Trial Balance' || tab === 'Balance Sheet';
   const ledger = tab === 'General Ledger';
@@ -199,6 +200,7 @@ function Report({ tab }: { tab: string }) {
   }, [ledger]);
 
   const run = useCallback(async () => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     setReport(null);
     setError('');
@@ -222,17 +224,23 @@ function Report({ tab }: { tab: string }) {
 
     try {
       const data = await call(actionMap[tab], body);
+      if (requestId !== requestRef.current) return;
       setReport(toTable(tab, data));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load accounting report.');
+      if (requestId === requestRef.current) {
+        setError(e instanceof Error ? e.message : 'Could not load accounting report.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [account, asOf, from, journal, ledger, search, tab, to]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void run(), 400);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      requestRef.current += 1;
+    };
   }, [run]);
 
   const isMoney = (heading: string) =>
