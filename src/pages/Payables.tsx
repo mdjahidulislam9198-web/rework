@@ -117,8 +117,10 @@ function VendorReport() {
   const [report, setReport] = useState<PayablesReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const requestRef = useRef(0);
 
   const run = useCallback(async () => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     setError('');
 
@@ -128,11 +130,14 @@ function VendorReport() {
         to: to || undefined,
         vendorId: vendorId || undefined,
       });
+      if (requestId !== requestRef.current) return;
       setReport(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load vendor report.');
+      if (requestId === requestRef.current) {
+        setError(e instanceof Error ? e.message : 'Could not load vendor report.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [from, to, vendorId]);
 
@@ -144,6 +149,9 @@ function VendorReport() {
 
   useEffect(() => {
     void run();
+    return () => {
+      requestRef.current += 1;
+    };
   }, [run]);
 
   const rows = report?.rows ?? [];
