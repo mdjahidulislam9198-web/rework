@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../api/client';
 import { bdt } from '../lib/money';
 import { downloadCsv } from '../lib/ui';
@@ -83,8 +83,10 @@ export default function Receivables() {
   const [showOwingOnly, setShowOwingOnly] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const requestRef = useRef(0);
 
   const run = useCallback(async () => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     setError('');
 
@@ -94,18 +96,24 @@ export default function Receivables() {
         asOf ? { asOf } : {},
       );
 
+      if (requestId !== requestRef.current) return;
       setReport(result);
       setExpanded([]);
     } catch (e: any) {
-      setError(e.message || 'Could not load the receivables report.');
+      if (requestId === requestRef.current) {
+        setError(e.message || 'Could not load the receivables report.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [asOf]);
 
   useEffect(() => {
     void run();
-  }, []);
+    return () => {
+      requestRef.current += 1;
+    };
+  }, [run]);
 
   const rows = useMemo(() => {
     if (!report) return [];
