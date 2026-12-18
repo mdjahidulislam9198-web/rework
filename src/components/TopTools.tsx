@@ -16,6 +16,7 @@ export default function TopTools() {
     if (loadingRef.current) return;
     loadingRef.current = true;
     setFailed(false);
+    setAll(null);
     Promise.all([call<any[]>('listProducts', {}), call<any[]>('listCustomers', {}), call<any[]>('listSales', {})]).then(([p, c, s]) => {
       setAll([
         ...p.map((x): Hit => ({ kind: 'Product', text: x.name + ' · ' + x.sku, to: '/inventory?q=' + encodeURIComponent(x.sku) })),
