@@ -96,12 +96,14 @@ export default function Sales() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
 
+  const listRequestRef = useRef(0);
   const detailRequestRef = useRef(0);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   // Load the invoice list.
   const load = async () => {
+    const requestId = ++listRequestRef.current;
     setLoading(true);
     setErr('');
 
@@ -112,16 +114,21 @@ export default function Sales() {
         to: to || undefined,
       });
 
+      if (requestId !== listRequestRef.current) return;
       setList(result);
     } catch (e: any) {
+      if (requestId !== listRequestRef.current) return;
       setErr(e?.message || 'Unable to load sales.');
     } finally {
-      setLoading(false);
+      if (requestId === listRequestRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    void load();
+    return () => {
+      listRequestRef.current += 1;
+    };
   }, [search, from, to]);
 
   // Load one invoice into the detail drawer.
