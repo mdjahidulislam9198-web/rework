@@ -190,23 +190,34 @@ function Products({ admin }: { admin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [changingId, setChangingId] = useState('');
+  const listRequestRef = useRef(0);
 
-  const load = () => {
+  const load = async () => {
+    const requestId = ++listRequestRef.current;
     setLoading(true);
     setErr('');
 
-    call<Product[]>('listProducts', {
-      search,
-      lowOnly: low,
-      includeInactive: inactive,
-    })
-      .then(setList)
-      .catch(e => setErr(e.message))
-      .finally(() => setLoading(false));
+    try {
+      const result = await call<Product[]>('listProducts', {
+        search,
+        lowOnly: low,
+        includeInactive: inactive,
+      });
+      if (requestId === listRequestRef.current) setList(result);
+    } catch (e: any) {
+      if (requestId === listRequestRef.current) {
+        setErr(e?.message || 'Could not load products.');
+      }
+    } finally {
+      if (requestId === listRequestRef.current) setLoading(false);
+    }
   };
 
   useEffect(() => {
-    load();
+    void load();
+    return () => {
+      listRequestRef.current += 1;
+    };
   }, [search, low, inactive]);
 
   const categories = useMemo(
@@ -953,7 +964,14 @@ function Adjust() {
       setNote('');
       key.current = crypto.randomUUID();
 
-      call<Product[]>('listProducts', {}).then(setList);
+      try {
+        const updated = await call<Product[]>('listProducts', {});
+        setList(updated);
+      } catch (refreshError: any) {
+        setErr(
+          `Adjustment was saved, but stock could not be refreshed: ${refreshError?.message || 'Unknown error'}. Use Refresh or reopen Inventory to verify the latest quantity.`,
+        );
+      }
     } catch (x: any) {
       setErr(x.message || 'Could not post the adjustment.');
 
