@@ -1,5 +1,11 @@
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { call } from '../api/client';
 import { ask } from '../lib/ui';
@@ -11,6 +17,10 @@ import PayLines, {
   type Method,
   type PayLine,
 } from '../components/PayLines';
+
+// ============================================================
+// Types
+// ============================================================
 
 type Vendor = {
   vendorId: string;
@@ -31,12 +41,46 @@ type Bill = {
   open: number;
 };
 
+type Purchase = {
+  purchaseId: string;
+  invoiceNo: string;
+  date: string;
+  total: number;
+  due: number;
+};
+
+type Payment = {
+  paymentId: string;
+  txnId: string;
+  date: string;
+  total: number;
+  initial?: boolean;
+};
+
 type VendorDetails = {
   vendor: Vendor;
   openBills: Bill[];
-  purchases: any[];
-  payments: any[];
+  purchases: Purchase[];
+  payments: Payment[];
 };
+
+type StatementRow = {
+  date?: string;
+  text?: string;
+  debit?: number;
+  credit?: number;
+  balance?: number;
+};
+
+type VendorStatement = {
+  opening: number;
+  closing: number;
+  rows: StatementRow[];
+};
+
+// ============================================================
+// Helpers
+// ============================================================
 
 const input =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100';
@@ -45,13 +89,34 @@ const primary =
   'inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40';
 
 const secondary =
-  'inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40';
+  'inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40';
 
 const panel = 'rounded-xl border border-slate-200 bg-white';
 
+function newRequestKey() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function errorText(error: unknown, fallback: string) {
+  return error instanceof Error && error.message
+    ? error.message
+    : fallback;
+}
+
+function safeArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
+}
+
 function ErrorMessage({ children }: { children: string }) {
   return (
-    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+    <div
+      role="alert"
+      className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+    >
       {children}
     </div>
   );
@@ -70,7 +135,9 @@ function EmptyState({
     <div className="px-5 py-12 text-center">
       <div className="text-3xl">{icon}</div>
       <h4 className="mt-3 text-sm font-bold text-slate-800">{title}</h4>
-      <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">{description}</p>
+      <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">
+        {description}
+      </p>
     </div>
   );
 }
@@ -93,25 +160,28 @@ function Metric({
   };
 
   return (
-    <div className={'rounded-xl border p-4 ' + styles[tone]}>
+    <div className={`rounded-xl border p-4 ${styles[tone]}`}>
       <p className="text-xs font-semibold text-slate-500">{label}</p>
-      <p className="mt-2 break-words text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-2 break-words text-2xl font-bold tracking-tight text-slate-900">
+        {value}
+      </p>
       <p className="mt-1 text-xs text-slate-500">{note}</p>
     </div>
   );
 }
 
-// ─────────────────────────────────────────────────────────────
+// ============================================================
 // Vendor statement
-// ─────────────────────────────────────────────────────────────
+// ============================================================
 
 function Statement({ id }: { id: string }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [statement, setStatement] = useState<any>(null);
+  const [statement, setStatement] = useState<VendorStatement | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+
   const requestRef = useRef(0);
 
   useEffect(() => {
@@ -120,6 +190,8 @@ function Statement({ id }: { id: string }) {
     setErr('');
     setFrom('');
     setTo('');
+    setLoading(false);
+    setPdfBusy(false);
   }, [id]);
 
   const body = () => ({
@@ -129,19 +201,38 @@ function Statement({ id }: { id: string }) {
   });
 
   async function showStatement() {
+    if (from && to && from > to) {
+      setErr('The start date cannot be after the end date.');
+      return;
+    }
+
     const requestId = ++requestRef.current;
+
     setErr('');
     setLoading(true);
 
     try {
-      const result = await call('getVendorStatement', body());
-      if (requestId === requestRef.current) setStatement(result);
-    } catch (e: any) {
+      const result: any = await call('getVendorStatement', body());
+
+      if (requestId !== requestRef.current) return;
+
+      if (!result || typeof result !== 'object') {
+        throw new Error('The server returned an invalid vendor statement.');
+      }
+
+      setStatement({
+        opening: Number(result.opening) || 0,
+        closing: Number(result.closing) || 0,
+        rows: safeArray<StatementRow>(result.rows),
+      });
+    } catch (error) {
       if (requestId === requestRef.current) {
-        setErr(e.message || 'Could not load the statement.');
+        setErr(errorText(error, 'Could not load the statement.'));
       }
     } finally {
-      if (requestId === requestRef.current) setLoading(false);
+      if (requestId === requestRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -151,26 +242,52 @@ function Statement({ id }: { id: string }) {
 
     try {
       const result: any = await call('getVendorStatementPdf', body());
-      downloadPdf(result.base64, result.name);
-    } catch (e: any) {
-      setErr(e.message || 'Could not prepare the PDF.');
+
+      if (
+        !result ||
+        typeof result.base64 !== 'string' ||
+        !result.base64.trim()
+      ) {
+        throw new Error('The server did not return a valid PDF file.');
+      }
+
+      downloadPdf(
+        result.base64,
+        typeof result.name === 'string' && result.name.trim()
+          ? result.name
+          : 'vendor-statement.pdf',
+      );
+    } catch (error) {
+      setErr(errorText(error, 'Could not prepare the PDF.'));
     } finally {
       setPdfBusy(false);
     }
   }
 
-  const invalidRange = !!from && !!to && from > to;
+  const invalidRange = Boolean(from && to && from > to);
 
   return (
-    <section className={panel + ' overflow-hidden'}>
+    <section className={`${panel} overflow-hidden`}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">Account history</p>
-          <h3 className="mt-1 font-bold text-slate-900">Vendor statement</h3>
-          <p className="mt-1 text-xs text-slate-500">Review the supplier ledger for a selected period.</p>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">
+            Account history
+          </p>
+          <h3 className="mt-1 font-bold text-slate-900">
+            Vendor statement
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Review the supplier ledger for a selected period.
+          </p>
         </div>
+
         {statement && (
-          <button type="button" className={secondary} disabled={pdfBusy} onClick={exportPdf}>
+          <button
+            type="button"
+            className={secondary}
+            disabled={pdfBusy}
+            onClick={exportPdf}
+          >
             {pdfBusy ? 'Preparing PDF…' : '↓ Download PDF'}
           </button>
         )}
@@ -179,36 +296,73 @@ function Statement({ id }: { id: string }) {
       <div className="grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <label className="text-xs font-semibold text-slate-600">
           From date
-          <input type="date" className={input + ' mt-1.5'} value={from} onChange={e => setFrom(e.target.value)} />
+          <input
+            type="date"
+            className={`${input} mt-1.5`}
+            value={from}
+            max={to || undefined}
+            onChange={(e) => setFrom(e.target.value)}
+          />
         </label>
+
         <label className="text-xs font-semibold text-slate-600">
           To date
-          <input type="date" className={input + ' mt-1.5'} value={to} onChange={e => setTo(e.target.value)} />
+          <input
+            type="date"
+            className={`${input} mt-1.5`}
+            value={to}
+            min={from || undefined}
+            onChange={(e) => setTo(e.target.value)}
+          />
         </label>
-        <button type="button" className={primary} disabled={loading || invalidRange} onClick={showStatement}>
+
+        <button
+          type="button"
+          className={primary}
+          disabled={loading || invalidRange}
+          onClick={showStatement}
+        >
           {loading ? 'Loading…' : 'Generate statement'}
         </button>
       </div>
 
       {invalidRange && (
-        <p className="px-5 pb-3 text-xs text-red-700">The start date cannot be after the end date.</p>
+        <p className="px-5 pb-3 text-xs text-red-700">
+          The start date cannot be after the end date.
+        </p>
       )}
 
-      {err && <div className="px-5 pb-4"><ErrorMessage>{err}</ErrorMessage></div>}
+      {err && (
+        <div className="px-5 pb-4">
+          <ErrorMessage>{err}</ErrorMessage>
+        </div>
+      )}
+
+      {loading && !statement && (
+        <p className="px-5 pb-5 text-sm text-slate-500">
+          Loading statement…
+        </p>
+      )}
 
       {statement && (
         <div className="border-t border-slate-100">
           <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-3">
             <div className="rounded-lg bg-slate-50 p-3">
               <p className="text-xs text-slate-500">Opening balance</p>
-              <p className="mt-1 font-bold text-slate-900">{bdt(statement.opening)}</p>
+              <p className="mt-1 font-bold text-slate-900">
+                {bdt(statement.opening)}
+              </p>
             </div>
+
             <div className="rounded-lg bg-sky-50 p-3">
               <p className="text-xs text-sky-700">Closing balance</p>
-              <p className="mt-1 font-bold text-slate-900">{bdt(statement.closing)}</p>
+              <p className="mt-1 font-bold text-slate-900">
+                {bdt(statement.closing)}
+              </p>
             </div>
+
             <div className="col-span-2 flex items-center text-xs text-slate-500 sm:col-span-1 sm:justify-end">
-              {statement.rows?.length || 0} ledger entries
+              {statement.rows.length} ledger entries
             </div>
           </div>
 
@@ -223,28 +377,47 @@ function Statement({ id }: { id: string }) {
                   <th className="px-4 py-3 text-right">Balance</th>
                 </tr>
               </thead>
+
               <tbody className="divide-y divide-slate-100">
                 <tr className="bg-slate-50/60 italic">
-                  <td className="px-4 py-3"></td>
+                  <td className="px-4 py-3" />
                   <td className="px-4 py-3">Opening balance</td>
-                  <td></td>
-                  <td></td>
-                  <td className="px-4 py-3 text-right font-semibold">{bdt(statement.opening)}</td>
+                  <td />
+                  <td />
+                  <td className="px-4 py-3 text-right font-semibold">
+                    {bdt(statement.opening)}
+                  </td>
                 </tr>
-                {statement.rows.map((row: any, i: number) => (
-                  <tr key={i}>
-                    <td className="whitespace-nowrap px-4 py-3">{row.date}</td>
-                    <td className="px-4 py-3">{row.text}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.debit ? bdt(row.debit) : '—'}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.credit ? bdt(row.credit) : '—'}</td>
-                    <td className="px-4 py-3 text-right font-medium tabular-nums">{bdt(row.balance)}</td>
+
+                {statement.rows.map((row, index) => (
+                  <tr key={`${row.date || 'row'}-${index}`}>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      {row.date || '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      {row.text || '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.debit ? bdt(row.debit) : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.credit ? bdt(row.credit) : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium tabular-nums">
+                      {bdt(Number(row.balance) || 0)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
+
               <tfoot>
                 <tr className="border-t border-slate-200 font-bold">
-                  <td className="px-4 py-3" colSpan={4}>Closing balance — We owe</td>
-                  <td className="px-4 py-3 text-right">{bdt(statement.closing)}</td>
+                  <td className="px-4 py-3" colSpan={4}>
+                    Closing balance — We owe
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {bdt(statement.closing)}
+                  </td>
                 </tr>
               </tfoot>
             </table>
@@ -255,9 +428,9 @@ function Statement({ id }: { id: string }) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
+// ============================================================
 // Vendor account workspace
-// ─────────────────────────────────────────────────────────────
+// ============================================================
 
 function VendorAccount({
   id,
@@ -275,25 +448,43 @@ function VendorAccount({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [reversingId, setReversingId] = useState('');
+
   const requestRef = useRef(0);
   const saveLockRef = useRef(false);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef(newRequestKey());
 
   async function load() {
     const requestId = ++requestRef.current;
+
     setErr('');
 
     try {
-      const result = await call<VendorDetails>('getVendor', { vendorId: id });
-      if (requestId === requestRef.current) setData(result);
-    } catch (e: any) {
+      const result: any = await call('getVendor', {
+        vendorId: id,
+      });
+
+      if (requestId !== requestRef.current) return;
+
+      if (!result || !result.vendor) {
+        throw new Error('The server returned an invalid vendor account.');
+      }
+
+      setData({
+        vendor: result.vendor,
+        openBills: safeArray<Bill>(result.openBills),
+        purchases: safeArray<Purchase>(result.purchases),
+        payments: safeArray<Payment>(result.payments),
+      });
+    } catch (error) {
       if (requestId === requestRef.current) {
-        setErr(e.message || 'Could not load vendor account.');
+        setErr(errorText(error, 'Could not load vendor account.'));
       }
     }
   }
 
   useEffect(() => {
+    let active = true;
+
     requestRef.current += 1;
     setData(null);
     setErr('');
@@ -301,34 +492,68 @@ function VendorAccount({
     setAlloc({});
     setMode('AUTO');
     setPays([emptyLine()]);
-    key.current = crypto.randomUUID();
+    setMethods([]);
+    setBusy(false);
+    key.current = newRequestKey();
 
-    load();
+    void load();
 
     call<Method[]>('listPaymentMethods', {})
-      .then(result => {
-        setMethods(result);
-        setPays([emptyLine(result[0]?.code)]);
+      .then((result) => {
+        if (!active) return;
+
+        const available = safeArray<Method>(result).filter(
+          (method) => method && method.code && method.label,
+        );
+
+        setMethods(available);
+
+        if (available.length) {
+          key.current = newRequestKey();
+          setPays([emptyLine(available[0].code)]);
+        }
       })
       .catch(() => {
-        // Keep the payment component's built-in fallback behaviour.
+        if (active) {
+          setMethods([]);
+        }
       });
 
     return () => {
+      active = false;
       requestRef.current += 1;
     };
   }, [id]);
 
-  useEffect(() => {
-    key.current = crypto.randomUUID();
-  }, [pays, mode, alloc]);
+  function updatePays(next: PayLine[]) {
+    key.current = newRequestKey();
+    setPays(next);
+  }
+
+  function updateMode(next: 'AUTO' | 'MANUAL') {
+    key.current = newRequestKey();
+    setMode(next);
+  }
+
+  function updateAlloc(
+    updater: (current: Record<string, string>) => Record<string, string>,
+  ) {
+    key.current = newRequestKey();
+    setAlloc(updater);
+  }
 
   async function payNow(e: FormEvent) {
     e.preventDefault();
+
     if (saveLockRef.current || busy) return;
 
     setErr('');
     setMessage('');
+
+    if (!data) {
+      setErr('Vendor account is not loaded yet.');
+      return;
+    }
 
     const pp = toPayload(pays);
 
@@ -349,22 +574,46 @@ function VendorAccount({
     };
 
     if (mode === 'MANUAL') {
-      const allocations = [];
+      const allocations: { billId: string; amount: number }[] = [];
+      let allocationTotal = 0;
 
       for (const [billId, value] of Object.entries(alloc)) {
         if (!value.trim()) continue;
 
         const amount = parseBdt(value);
+
         if (amount === null || amount <= 0) {
           setErr('Each manual bill allocation must be a valid positive amount.');
           return;
         }
 
+        const bill = data.openBills.find(
+          (item) => item.billId === billId,
+        );
+
+        if (!bill) {
+          setErr('An allocated bill could not be found. Refresh the vendor account.');
+          return;
+        }
+
+        if (amount > bill.open) {
+          setErr(
+            `Allocation cannot exceed the outstanding amount for ${bill.invoiceNo}.`,
+          );
+          return;
+        }
+
         allocations.push({ billId, amount });
+        allocationTotal += amount;
       }
 
       if (!allocations.length) {
         setErr('Enter an amount for at least one bill.');
+        return;
+      }
+
+      if (allocationTotal !== pp.total) {
+        setErr('The manual allocation total must equal the payment amount.');
         return;
       }
 
@@ -375,18 +624,30 @@ function VendorAccount({
     setBusy(true);
 
     try {
-      const result: any = await call('payVendor', body, key.current);
-      setMessage(`Payment recorded: ${bdt(result.total)} (${result.paymentId}).`);
+      const result: any = await call(
+        'payVendor',
+        body,
+        key.current,
+      );
+
+      setMessage(
+        `Payment recorded: ${bdt(Number(result?.total) || pp.total)}${
+          result?.paymentId ? ` (${result.paymentId})` : ''
+        }.`,
+      );
+
       setAlloc({});
       setPays([emptyLine(methods[0]?.code)]);
-      key.current = crypto.randomUUID();
+      key.current = newRequestKey();
 
       await load();
       onChange();
-    } catch (e: any) {
+    } catch (error) {
       setErr(
-        e.message ||
+        errorText(
+          error,
           'Payment could not be recorded. If the connection failed, check the payment history before retrying.',
+        ),
       );
     } finally {
       saveLockRef.current = false;
@@ -395,9 +656,12 @@ function VendorAccount({
   }
 
   async function reversePayment(txnId: string) {
-    if (reversingId) return;
+    if (reversingId || !txnId) return;
 
-    const reason = await ask('Reason for reversing this payment (required):');
+    const reason = await ask(
+      'Reason for reversing this payment (required):',
+    );
+
     if (!reason) return;
 
     setErr('');
@@ -405,12 +669,17 @@ function VendorAccount({
     setReversingId(txnId);
 
     try {
-      await call('reverseDocument', { txnId, reason });
+      await call('reverseDocument', {
+        txnId,
+        reason,
+      });
+
       setMessage('Payment reversal recorded.');
+
       await load();
       onChange();
-    } catch (e: any) {
-      setErr(e.message || 'Could not reverse payment.');
+    } catch (error) {
+      setErr(errorText(error, 'Could not reverse payment.'));
     } finally {
       setReversingId('');
     }
@@ -418,70 +687,117 @@ function VendorAccount({
 
   if (!data) {
     return (
-      <section className={panel + ' p-6'}>
+      <section className={`${panel} p-6`}>
         {err ? (
           <>
             <ErrorMessage>{err}</ErrorMessage>
-            <button type="button" className={secondary + ' mt-3'} onClick={load}>Retry loading account</button>
+            <button
+              type="button"
+              className={`${secondary} mt-3`}
+              onClick={() => void load()}
+            >
+              Retry loading account
+            </button>
           </>
         ) : (
-          <p className="py-10 text-center text-sm text-slate-500">Loading supplier account…</p>
+          <p className="py-10 text-center text-sm text-slate-500">
+            Loading supplier account…
+          </p>
         )}
       </section>
     );
   }
 
   const vendor = data.vendor;
-  const outstanding = vendor.outstanding || 0;
-  const totalOpenBills = data.openBills.reduce((sum, bill) => sum + bill.open, 0);
-  const totalPurchaseValue = data.purchases.reduce((sum, item) => sum + (item.total || 0), 0);
+  const outstanding = Number(vendor.outstanding) || 0;
+
+  const totalOpenBills = data.openBills.reduce(
+    (sum, bill) => sum + (Number(bill.open) || 0),
+    0,
+  );
 
   return (
     <div className="min-w-0 space-y-4">
-      {/* Profile header */}
+      {/* Vendor profile */}
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-white">
         <div className="flex flex-wrap items-start justify-between gap-4 p-5">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300">Supplier account</p>
-            <h3 className="mt-2 break-words text-2xl font-bold">{vendor.name}</h3>
-            <p className="mt-2 text-sm text-slate-300">{vendor.phone || 'No phone number'}</p>
-            {vendor.address && <p className="mt-1 text-xs text-slate-400">{vendor.address}</p>}
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300">
+              Supplier account
+            </p>
+
+            <h3 className="mt-2 break-words text-2xl font-bold">
+              {vendor.name}
+            </h3>
+
+            <p className="mt-2 text-sm text-slate-300">
+              {vendor.phone || 'No phone number'}
+            </p>
+
+            {vendor.address && (
+              <p className="mt-1 text-xs text-slate-400">
+                {vendor.address}
+              </p>
+            )}
           </div>
+
           <div className="rounded-lg border border-white/10 bg-white/5 px-4 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Payment terms</p>
-            <p className="mt-1 text-xl font-bold">{vendor.termsDays} days</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Payment terms
+            </p>
+            <p className="mt-1 text-xl font-bold">
+              {Number(vendor.termsDays) || 0} days
+            </p>
           </div>
         </div>
+
         <div className="grid grid-cols-2 border-t border-white/10 sm:grid-cols-3">
           <div className="p-4">
             <p className="text-xs text-slate-400">Outstanding</p>
-            <p className="mt-1 text-xl font-bold text-amber-300">{bdt(outstanding)}</p>
+            <p className="mt-1 text-xl font-bold text-amber-300">
+              {bdt(outstanding)}
+            </p>
           </div>
+
           <div className="border-l border-white/10 p-4">
             <p className="text-xs text-slate-400">Open bills</p>
-            <p className="mt-1 text-xl font-bold">{data.openBills.length}</p>
+            <p className="mt-1 text-xl font-bold">
+              {data.openBills.length}
+            </p>
           </div>
+
           <div className="col-span-2 border-t border-white/10 p-4 sm:col-span-1 sm:border-l sm:border-t-0">
             <p className="text-xs text-slate-400">Open bill value</p>
-            <p className="mt-1 text-xl font-bold">{bdt(totalOpenBills)}</p>
+            <p className="mt-1 text-xl font-bold">
+              {bdt(totalOpenBills)}
+            </p>
           </div>
         </div>
       </section>
 
       {err && <ErrorMessage>{err}</ErrorMessage>}
+
       {message && (
-        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
           {message}
         </div>
       )}
 
-      {/* Outstanding bill queue */}
-      <section className={panel + ' overflow-hidden'}>
+      {/* Outstanding bills */}
+      <section className={`${panel} overflow-hidden`}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">Accounts payable</p>
-            <h4 className="mt-1 font-bold text-slate-900">Outstanding bills</h4>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">
+              Accounts payable
+            </p>
+            <h4 className="mt-1 font-bold text-slate-900">
+              Outstanding bills
+            </h4>
           </div>
+
           <span className="rounded-md bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
             {data.openBills.length} open
           </span>
@@ -505,19 +821,35 @@ function VendorAccount({
                   <th className="px-4 py-3 text-right">Remaining</th>
                 </tr>
               </thead>
+
               <tbody className="divide-y divide-slate-100">
-                {data.openBills.map(bill => (
+                {data.openBills.map((bill) => (
                   <tr key={bill.billId}>
                     <td className="px-4 py-3 font-semibold text-slate-800">
                       {bill.invoiceNo}
+
                       {bill.docType === 'OPENING' && (
-                        <span className="ml-1 text-[10px] font-normal text-slate-400">Opening</span>
+                        <span className="ml-1 text-[10px] font-normal text-slate-400">
+                          Opening
+                        </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">{bill.date}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">{bill.dueDate || '—'}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{bdt(bill.total)}</td>
-                    <td className="px-4 py-3 text-right font-bold tabular-nums text-amber-800">{bdt(bill.open)}</td>
+
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      {bill.date}
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      {bill.dueDate || '—'}
+                    </td>
+
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {bdt(bill.total)}
+                    </td>
+
+                    <td className="px-4 py-3 text-right font-bold tabular-nums text-amber-800">
+                      {bdt(bill.open)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -528,34 +860,90 @@ function VendorAccount({
 
       {/* Payment workspace */}
       {!!data.openBills.length && (
-        <form onSubmit={payNow} className={panel + ' overflow-hidden'}>
+        <form
+          onSubmit={payNow}
+          className={`${panel} overflow-hidden`}
+        >
           <div className="border-b border-slate-100 px-5 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">Payment workspace</p>
-            <h4 className="mt-1 font-bold text-slate-900">Make a supplier payment</h4>
-            <p className="mt-1 text-xs text-slate-500">Choose payment methods and decide how the payment should be allocated.</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">
+              Payment workspace
+            </p>
+            <h4 className="mt-1 font-bold text-slate-900">
+              Make a supplier payment
+            </h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Choose payment methods and decide how the payment should be allocated.
+            </p>
           </div>
 
           <div className="space-y-5 p-5">
             <div>
-              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Payment methods</p>
-              <PayLines methods={methods} lines={pays} onChange={setPays} />
+              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
+                Payment methods
+              </p>
+
+              <PayLines
+                methods={methods}
+                lines={pays}
+                onChange={updatePays}
+              />
             </div>
 
             <div>
-              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Allocation method</p>
+              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
+                Allocation method
+              </p>
+
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className={'flex cursor-pointer gap-3 rounded-lg border p-3 transition ' + (mode === 'AUTO' ? 'border-sky-300 bg-sky-50' : 'border-slate-200')}>
-                  <input type="radio" name="vendor-allocation" checked={mode === 'AUTO'} onChange={() => setMode('AUTO')} className="mt-1 accent-sky-700" />
+                <label
+                  className={
+                    'flex cursor-pointer gap-3 rounded-lg border p-3 transition ' +
+                    (mode === 'AUTO'
+                      ? 'border-sky-300 bg-sky-50'
+                      : 'border-slate-200')
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="vendor-allocation"
+                    checked={mode === 'AUTO'}
+                    onChange={() => updateMode('AUTO')}
+                    className="mt-1 accent-sky-700"
+                  />
+
                   <span>
-                    <span className="block text-sm font-bold text-slate-800">Oldest bill first</span>
-                    <span className="mt-1 block text-xs leading-5 text-slate-500">Automatically apply payment to the oldest outstanding bills.</span>
+                    <span className="block text-sm font-bold text-slate-800">
+                      Oldest bill first
+                    </span>
+                    <span className="mt-1 block text-xs leading-5 text-slate-500">
+                      Automatically apply payment to the oldest outstanding bills.
+                    </span>
                   </span>
                 </label>
-                <label className={'flex cursor-pointer gap-3 rounded-lg border p-3 transition ' + (mode === 'MANUAL' ? 'border-sky-300 bg-sky-50' : 'border-slate-200')}>
-                  <input type="radio" name="vendor-allocation" checked={mode === 'MANUAL'} onChange={() => setMode('MANUAL')} className="mt-1 accent-sky-700" />
+
+                <label
+                  className={
+                    'flex cursor-pointer gap-3 rounded-lg border p-3 transition ' +
+                    (mode === 'MANUAL'
+                      ? 'border-sky-300 bg-sky-50'
+                      : 'border-slate-200')
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="vendor-allocation"
+                    checked={mode === 'MANUAL'}
+                    onChange={() => updateMode('MANUAL')}
+                    className="mt-1 accent-sky-700"
+                  />
+
                   <span>
-                    <span className="block text-sm font-bold text-slate-800">Manual allocation</span>
-                    <span className="mt-1 block text-xs leading-5 text-slate-500">Choose which outstanding bills receive the payment.</span>
+                    <span className="block text-sm font-bold text-slate-800">
+                      Manual allocation
+                    </span>
+                    <span className="mt-1 block text-xs leading-5 text-slate-500">
+                      Choose which outstanding bills receive the payment.
+                    </span>
                   </span>
                 </label>
               </div>
@@ -563,22 +951,38 @@ function VendorAccount({
 
             {mode === 'MANUAL' && (
               <div className="rounded-lg border border-slate-200 p-4">
-                <p className="mb-3 text-sm font-bold text-slate-800">Enter allocation amounts</p>
+                <p className="mb-3 text-sm font-bold text-slate-800">
+                  Enter allocation amounts
+                </p>
+
                 <div className="space-y-2">
-                  {data.openBills.map(bill => (
-                    <label key={bill.billId} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                  {data.openBills.map((bill) => (
+                    <label
+                      key={bill.billId}
+                      className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0"
+                    >
                       <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-slate-800">{bill.invoiceNo}</span>
-                        <span className="block text-xs text-slate-500">Remaining {bdt(bill.open)}</span>
+                        <span className="block text-sm font-semibold text-slate-800">
+                          {bill.invoiceNo}
+                        </span>
+                        <span className="block text-xs text-slate-500">
+                          Remaining {bdt(bill.open)}
+                        </span>
                       </span>
+
                       <span className="w-36">
                         <input
-                          aria-label={'Allocation for ' + bill.invoiceNo}
+                          aria-label={`Allocation for ${bill.invoiceNo}`}
                           className={input}
                           inputMode="decimal"
                           placeholder="0.00"
                           value={alloc[bill.billId] || ''}
-                          onChange={e => setAlloc(old => ({ ...old, [bill.billId]: e.target.value }))}
+                          onChange={(e) =>
+                            updateAlloc((old) => ({
+                              ...old,
+                              [bill.billId]: e.target.value,
+                            }))
+                          }
                         />
                       </span>
                     </label>
@@ -588,12 +992,28 @@ function VendorAccount({
             )}
 
             {mode === 'MANUAL' && (() => {
-              const invalid = Object.values(alloc).some(value => value.trim() && (parseBdt(value) === null || (parseBdt(value) || 0) <= 0));
-              const allocated = Object.values(alloc).reduce((sum, value) => sum + (parseBdt(value) || 0), 0);
+              const invalid = Object.values(alloc).some((value) => {
+                if (!value.trim()) return false;
+                const amount = parseBdt(value);
+                return amount === null || amount <= 0;
+              });
+
+              const allocated = Object.values(alloc).reduce(
+                (sum, value) => sum + (parseBdt(value) || 0),
+                0,
+              );
+
               return (
                 <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 px-4 py-3 text-sm">
-                  <span className="text-slate-500">Manual allocation total</span>
-                  <span className={'font-bold tabular-nums ' + (invalid ? 'text-red-700' : 'text-slate-900')}>
+                  <span className="text-slate-500">
+                    Manual allocation total
+                  </span>
+                  <span
+                    className={
+                      'font-bold tabular-nums ' +
+                      (invalid ? 'text-red-700' : 'text-slate-900')
+                    }
+                  >
                     {bdt(allocated)}
                   </span>
                 </div>
@@ -602,9 +1022,38 @@ function VendorAccount({
 
             {(() => {
               const pp = toPayload(pays);
-              const allocated = Object.values(alloc).reduce((sum, value) => sum + (parseBdt(value) || 0), 0);
-              const invalid = Object.values(alloc).some(value => value.trim() && (parseBdt(value) === null || (parseBdt(value) || 0) <= 0));
-              const allocationMismatch = mode === 'MANUAL' && allocated !== pp.total;
+
+              const allocated = Object.values(alloc).reduce(
+                (sum, value) => sum + (parseBdt(value) || 0),
+                0,
+              );
+
+              const invalid = Object.values(alloc).some((value) => {
+                if (!value.trim()) return false;
+                const amount = parseBdt(value);
+                return amount === null || amount <= 0;
+              });
+
+              const exceedsBill = data.openBills.some((bill) => {
+                const value = alloc[bill.billId];
+                if (!value?.trim()) return false;
+
+                const amount = parseBdt(value);
+                return amount !== null && amount > bill.open;
+              });
+
+              const allocationMismatch =
+                mode === 'MANUAL' &&
+                (!pp.ok || allocated !== pp.total);
+
+              const cannotSubmit =
+                busy ||
+                !pp.ok ||
+                !pp.total ||
+                invalid ||
+                exceedsBill ||
+                allocationMismatch;
+
               return (
                 <>
                   {mode === 'MANUAL' && allocationMismatch && pp.ok && (
@@ -612,14 +1061,40 @@ function VendorAccount({
                       Your manual allocation total should equal the payment amount ({bdt(pp.total)}).
                     </p>
                   )}
-                  {invalid && <p className="text-xs text-red-700">Correct the invalid allocation amount.</p>}
-                  {!pp.ok && <p className="text-xs text-red-700">{pp.error}</p>}
+
+                  {invalid && (
+                    <p className="text-xs text-red-700">
+                      Correct the invalid allocation amount.
+                    </p>
+                  )}
+
+                  {exceedsBill && (
+                    <p className="text-xs text-red-700">
+                      An allocation exceeds the outstanding amount of its bill.
+                    </p>
+                  )}
+
+                  {!pp.ok && (
+                    <p className="text-xs text-red-700">
+                      {pp.error}
+                    </p>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                     <div>
-                      <p className="text-xs text-slate-500">Payment amount</p>
-                      <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">{bdt(pp.ok ? pp.total : 0)}</p>
+                      <p className="text-xs text-slate-500">
+                        Payment amount
+                      </p>
+                      <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
+                        {bdt(pp.ok ? pp.total : 0)}
+                      </p>
                     </div>
-                    <button className={primary} disabled={busy || !pp.ok || !pp.total || invalid || allocationMismatch}>
+
+                    <button
+                      type="submit"
+                      className={primary}
+                      disabled={cannotSubmit}
+                    >
                       {busy ? 'Recording payment…' : 'Record payment'}
                     </button>
                   </div>
@@ -633,26 +1108,50 @@ function VendorAccount({
       {/* Vendor statement */}
       <Statement id={id} />
 
-      {/* Activity history */}
+      {/* Purchase and payment history */}
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <section className={panel + ' overflow-hidden'}>
+        <section className={`${panel} overflow-hidden`}>
           <div className="border-b border-slate-100 px-5 py-4">
-            <h4 className="font-bold text-slate-900">Purchase history</h4>
-            <p className="mt-1 text-xs text-slate-500">Recent purchases from this supplier.</p>
+            <h4 className="font-bold text-slate-900">
+              Purchase history
+            </h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Recent purchases from this supplier.
+            </p>
           </div>
+
           {!data.purchases.length ? (
-            <EmptyState title="No purchases yet" description="Purchase records from this vendor will appear here." icon="🧾" />
+            <EmptyState
+              title="No purchases yet"
+              description="Purchase records from this vendor will appear here."
+              icon="🧾"
+            />
           ) : (
             <div className="divide-y divide-slate-100">
-              {data.purchases.slice(0, 8).map((purchase: any) => (
-                <div key={purchase.purchaseId} className="flex items-center justify-between gap-3 px-5 py-3">
+              {data.purchases.slice(0, 8).map((purchase) => (
+                <div
+                  key={purchase.purchaseId}
+                  className="flex items-center justify-between gap-3 px-5 py-3"
+                >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-800">{purchase.invoiceNo}</p>
-                    <p className="mt-1 text-xs text-slate-500">{purchase.date}</p>
+                    <p className="truncate text-sm font-semibold text-slate-800">
+                      {purchase.invoiceNo}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {purchase.date}
+                    </p>
                   </div>
+
                   <div className="shrink-0 text-right">
-                    <p className="font-bold tabular-nums text-slate-900">{bdt(purchase.total)}</p>
-                    {purchase.due > 0 && <p className="mt-1 text-xs font-semibold text-amber-700">Owed {bdt(purchase.due)}</p>}
+                    <p className="font-bold tabular-nums text-slate-900">
+                      {bdt(purchase.total)}
+                    </p>
+
+                    {purchase.due > 0 && (
+                      <p className="mt-1 text-xs font-semibold text-amber-700">
+                        Owed {bdt(purchase.due)}
+                      </p>
+                    )}
                   </div>
                 </div>
               ))}
@@ -660,31 +1159,52 @@ function VendorAccount({
           )}
         </section>
 
-        <section className={panel + ' overflow-hidden'}>
+        <section className={`${panel} overflow-hidden`}>
           <div className="border-b border-slate-100 px-5 py-4">
-            <h4 className="font-bold text-slate-900">Payment history</h4>
-            <p className="mt-1 text-xs text-slate-500">Payments and available reversal actions.</p>
+            <h4 className="font-bold text-slate-900">
+              Payment history
+            </h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Payments and available reversal actions.
+            </p>
           </div>
+
           {!data.payments.length ? (
-            <EmptyState title="No payments yet" description="Payments made to this vendor will appear here." icon="💳" />
+            <EmptyState
+              title="No payments yet"
+              description="Payments made to this vendor will appear here."
+              icon="💳"
+            />
           ) : (
             <div className="divide-y divide-slate-100">
-              {data.payments.slice(0, 8).map((payment: any) => (
-                <div key={payment.paymentId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              {data.payments.slice(0, 8).map((payment) => (
+                <div
+                  key={payment.paymentId}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
+                >
                   <div>
-                    <p className="font-bold tabular-nums text-slate-900">{bdt(payment.total)}</p>
-                    <p className="mt-1 text-xs text-slate-500">{payment.date}</p>
+                    <p className="font-bold tabular-nums text-slate-900">
+                      {bdt(payment.total)}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {payment.date}
+                    </p>
                   </div>
+
                   {payment.initial ? (
-                    <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs text-slate-500">At purchase</span>
+                    <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs text-slate-500">
+                      At purchase
+                    </span>
                   ) : (
                     <button
                       type="button"
                       className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
-                      disabled={!!reversingId}
-                      onClick={() => reversePayment(payment.txnId)}
+                      disabled={!!reversingId || !payment.txnId}
+                      onClick={() => void reversePayment(payment.txnId)}
                     >
-                      {reversingId === payment.txnId ? 'Reversing…' : 'Reverse payment'}
+                      {reversingId === payment.txnId
+                        ? 'Reversing…'
+                        : 'Reverse payment'}
                     </button>
                   )}
                 </div>
@@ -697,19 +1217,22 @@ function VendorAccount({
   );
 }
 
-// ─────────────────────────────────────────────────────────────
+// ============================================================
 // Main Vendors page
-// ─────────────────────────────────────────────────────────────
+// ============================================================
 
 export default function Vendors() {
   const [url] = useSearchParams();
+
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [showCreate, setShowCreate] = useState(url.has('new'));
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+
   const requestRef = useRef(0);
 
   const [form, setForm] = useState({
@@ -721,29 +1244,41 @@ export default function Vendors() {
 
   async function load(searchTerm = search) {
     const requestId = ++requestRef.current;
+
     setLoading(true);
     setErr('');
 
     try {
-      const result = await call<Vendor[]>('listVendors', { search: searchTerm });
+      const result = await call<Vendor[]>('listVendors', {
+        search: searchTerm,
+      });
+
       if (requestId !== requestRef.current) return;
 
-      setVendors(result);
+      const list = safeArray<Vendor>(result);
 
-      if (selectedId && !result.some(vendor => vendor.vendorId === selectedId)) {
+      setVendors(list);
+
+      if (
+        selectedId &&
+        !list.some((vendor) => vendor.vendorId === selectedId)
+      ) {
         setSelectedId('');
       }
-    } catch (e: any) {
+    } catch (error) {
       if (requestId === requestRef.current) {
-        setErr(e.message || 'Could not load vendors.');
+        setErr(errorText(error, 'Could not load vendors.'));
       }
     } finally {
-      if (requestId === requestRef.current) setLoading(false);
+      if (requestId === requestRef.current) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    load(search);
+    void load(search);
+
     return () => {
       requestRef.current += 1;
     };
@@ -751,19 +1286,38 @@ export default function Vendors() {
 
   const totals = useMemo(() => ({
     count: vendors.length,
-    owing: vendors.reduce((sum, vendor) => sum + (vendor.outstanding || 0), 0),
-    withBalance: vendors.filter(vendor => vendor.outstanding > 0).length,
-    clear: vendors.filter(vendor => !vendor.outstanding).length,
+
+    owing: vendors.reduce(
+      (sum, vendor) => sum + (Number(vendor.outstanding) || 0),
+      0,
+    ),
+
+    withBalance: vendors.filter(
+      (vendor) => Number(vendor.outstanding) > 0,
+    ).length,
+
+    clear: vendors.filter(
+      (vendor) => !(Number(vendor.outstanding) > 0),
+    ).length,
   }), [vendors]);
 
-  const selected = vendors.find(vendor => vendor.vendorId === selectedId);
+  const selected = vendors.find(
+    (vendor) => vendor.vendorId === selectedId,
+  );
 
-  function setField(field: keyof typeof form, value: string) {
-    setForm(old => ({ ...old, [field]: value }));
+  function setField(
+    field: keyof typeof form,
+    value: string,
+  ) {
+    setForm((old) => ({
+      ...old,
+      [field]: value,
+    }));
   }
 
   async function createVendor(e: FormEvent) {
     e.preventDefault();
+
     if (saving) return;
 
     setErr('');
@@ -775,8 +1329,15 @@ export default function Vendors() {
 
     if (form.days.trim()) {
       const days = Number(form.days);
-      if (!Number.isInteger(days) || days < 0 || days > 3650) {
-        setErr('Payment terms must be a whole number between 0 and 3650 days.');
+
+      if (
+        !Number.isInteger(days) ||
+        days < 0 ||
+        days > 3650
+      ) {
+        setErr(
+          'Payment terms must be a whole number between 0 and 3650 days.',
+        );
         return;
       }
     }
@@ -788,18 +1349,36 @@ export default function Vendors() {
         name: form.name.trim(),
         phone: form.phone.trim(),
         address: form.address.trim(),
-        ...(form.days.trim() ? { termsDays: Number(form.days) } : {}),
+        ...(form.days.trim()
+          ? { termsDays: Number(form.days) }
+          : {}),
       });
 
-      setForm({ name: '', phone: '', address: '', days: '' });
-      setShowCreate(false);
+      setForm({
+        name: '',
+        phone: '',
+        address: '',
+        days: '',
+      });
 
-      const updated = await call<Vendor[]>('listVendors', { search: '' });
+      setShowCreate(false);
       setSearch('');
-      setVendors(updated);
-      setSelectedId(result.vendorId);
-    } catch (e: any) {
-      setErr(e.message || 'Could not create vendor.');
+
+      const updated = await call<Vendor[]>('listVendors', {
+        search: '',
+      });
+
+      const list = safeArray<Vendor>(updated);
+
+      setVendors(list);
+
+      if (result?.vendorId) {
+        setSelectedId(result.vendorId);
+      } else {
+        setSelectedId('');
+      }
+    } catch (error) {
+      setErr(errorText(error, 'Could not create vendor.'));
     } finally {
       setSaving(false);
     }
@@ -810,18 +1389,25 @@ export default function Vendors() {
       {/* Page heading */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">Procurement · Supplier accounts</p>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Vendors</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">
+            Procurement · Supplier accounts
+          </p>
+
+          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+            Vendors
+          </h2>
+
           <p className="mt-1 max-w-xl text-sm text-slate-500">
             Manage supplier relationships, outstanding bills, payments and account statements.
           </p>
         </div>
+
         <button
           type="button"
           className={primary}
           onClick={() => {
             setErr('');
-            setShowCreate(value => !value);
+            setShowCreate((value) => !value);
           }}
         >
           {showCreate ? 'Close form' : '+ Add vendor'}
@@ -832,92 +1418,189 @@ export default function Vendors() {
 
       {/* Create vendor form */}
       {showCreate && (
-        <form onSubmit={createVendor} className={panel + ' overflow-hidden'}>
+        <form
+          onSubmit={createVendor}
+          className={`${panel} overflow-hidden`}
+        >
           <div className="border-b border-slate-100 px-5 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">New supplier</p>
-            <h3 className="mt-1 font-bold text-slate-900">Create vendor profile</h3>
-            <p className="mt-1 text-xs text-slate-500">Enter the supplier's contact details and agreed payment terms.</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">
+              New supplier
+            </p>
+
+            <h3 className="mt-1 font-bold text-slate-900">
+              Create vendor profile
+            </h3>
+
+            <p className="mt-1 text-xs text-slate-500">
+              Enter the supplier's contact details and agreed payment terms.
+            </p>
           </div>
 
           <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
             <label className="text-xs font-semibold text-slate-600">
               Vendor name *
-              <input className={input + ' mt-1.5'} value={form.name} onChange={e => setField('name', e.target.value)} required autoFocus />
+              <input
+                className={`${input} mt-1.5`}
+                value={form.name}
+                onChange={(e) => setField('name', e.target.value)}
+                required
+                autoFocus
+              />
             </label>
+
             <label className="text-xs font-semibold text-slate-600">
               Phone number
-              <input className={input + ' mt-1.5'} value={form.phone} onChange={e => setField('phone', e.target.value)} placeholder="Supplier phone" />
+              <input
+                className={`${input} mt-1.5`}
+                value={form.phone}
+                onChange={(e) => setField('phone', e.target.value)}
+                placeholder="Supplier phone"
+              />
             </label>
+
             <label className="text-xs font-semibold text-slate-600">
               Address
-              <input className={input + ' mt-1.5'} value={form.address} onChange={e => setField('address', e.target.value)} placeholder="Business address" />
+              <input
+                className={`${input} mt-1.5`}
+                value={form.address}
+                onChange={(e) => setField('address', e.target.value)}
+                placeholder="Business address"
+              />
             </label>
+
             <label className="text-xs font-semibold text-slate-600">
               Payment terms (days)
-              <input className={input + ' mt-1.5'} inputMode="numeric" value={form.days} onChange={e => setField('days', e.target.value)} placeholder="e.g. 30" />
-              <span className="mt-1 block text-[11px] font-normal text-slate-400">Leave blank if not specified.</span>
+              <input
+                className={`${input} mt-1.5`}
+                inputMode="numeric"
+                value={form.days}
+                onChange={(e) => setField('days', e.target.value)}
+                placeholder="e.g. 30"
+              />
+              <span className="mt-1 block text-[11px] font-normal text-slate-400">
+                Leave blank if not specified.
+              </span>
             </label>
           </div>
 
           <div className="flex flex-wrap gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
-            <button className={primary} disabled={saving}>{saving ? 'Creating…' : 'Create vendor'}</button>
-            <button type="button" className={secondary} onClick={() => setShowCreate(false)}>Cancel</button>
+            <button
+              className={primary}
+              disabled={saving}
+            >
+              {saving ? 'Creating…' : 'Create vendor'}
+            </button>
+
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => setShowCreate(false)}
+              disabled={saving}
+            >
+              Cancel
+            </button>
           </div>
         </form>
       )}
 
       {/* Directory metrics */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Metric label="Vendors in view" value={String(totals.count)} note="Current search results" />
-        <Metric label="Total outstanding" value={bdt(totals.owing)} note="Amount payable to suppliers" tone="amber" />
-        <Metric label="With outstanding" value={String(totals.withBalance)} note="Suppliers with open balances" tone="amber" />
-        <Metric label="Settled accounts" value={String(totals.clear)} note="No outstanding balance" tone="green" />
+        <Metric
+          label="Vendors in view"
+          value={String(totals.count)}
+          note="Current search results"
+        />
+
+        <Metric
+          label="Total outstanding"
+          value={bdt(totals.owing)}
+          note="Amount payable to suppliers"
+          tone="amber"
+        />
+
+        <Metric
+          label="With outstanding"
+          value={String(totals.withBalance)}
+          note="Suppliers with open balances"
+          tone="amber"
+        />
+
+        <Metric
+          label="Settled accounts"
+          value={String(totals.clear)}
+          note="No outstanding balance"
+          tone="green"
+        />
       </div>
 
-      {/* Directory + account workspace */}
+      {/* Directory and account workspace */}
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(280px,0.72fr)_minmax(0,1.5fr)]">
-        <section className={panel + ' min-w-0 overflow-hidden'}>
+        <section className={`${panel} min-w-0 overflow-hidden`}>
           <div className="border-b border-slate-100 p-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="font-bold text-slate-900">Supplier directory</h3>
-                <p className="mt-1 text-xs text-slate-500">Select a vendor to open their account.</p>
+                <h3 className="font-bold text-slate-900">
+                  Supplier directory
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Select a vendor to open their account.
+                </p>
               </div>
+
               <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
                 {vendors.length}
               </span>
             </div>
 
             <div className="relative mt-4">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">⌕</span>
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                ⌕
+              </span>
+
               <input
                 aria-label="Search vendors"
-                className={input + ' pl-9'}
+                className={`${input} pl-9`}
                 placeholder="Search supplier or phone…"
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={(e) => setSearch(e.target.value)}
               />
             </div>
 
             <div className="mt-3 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">{loading ? 'Loading suppliers…' : 'Supplier accounts'}</span>
-              <button type="button" disabled={loading} onClick={() => load()} className="text-xs font-semibold text-sky-700 hover:underline">
+              <span className="text-[11px] text-slate-400">
+                {loading ? 'Loading suppliers…' : 'Supplier accounts'}
+              </span>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void load()}
+                className="text-xs font-semibold text-sky-700 hover:underline"
+              >
                 Refresh
               </button>
             </div>
           </div>
 
           {loading ? (
-            <div className="p-10 text-center text-sm text-slate-500">Loading vendor directory…</div>
+            <div className="p-10 text-center text-sm text-slate-500">
+              Loading vendor directory…
+            </div>
           ) : !vendors.length ? (
             <EmptyState
               title="No vendors found"
-              description={search ? 'Try another supplier name or phone number.' : 'Create your first vendor to begin managing supplier accounts.'}
+              description={
+                search
+                  ? 'Try another supplier name or phone number.'
+                  : 'Create your first vendor to begin managing supplier accounts.'
+              }
             />
           ) : (
             <div className="max-h-[780px] divide-y divide-slate-100 overflow-y-auto">
-              {vendors.map(vendor => {
+              {vendors.map((vendor) => {
                 const active = selectedId === vendor.vendorId;
+                const balance = Number(vendor.outstanding) || 0;
+
                 return (
                   <button
                     key={vendor.vendorId}
@@ -926,27 +1609,62 @@ export default function Vendors() {
                     onClick={() => setSelectedId(vendor.vendorId)}
                     className={
                       'block w-full border-l-[3px] p-4 text-left transition ' +
-                      (active ? 'border-l-sky-600 bg-sky-50' : 'border-l-transparent hover:bg-slate-50')
+                      (active
+                        ? 'border-l-sky-600 bg-sky-50'
+                        : 'border-l-transparent hover:bg-slate-50')
                     }
                   >
                     <div className="flex items-start gap-3">
-                      <span className={'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg ' + (active ? 'bg-sky-700 text-white' : 'bg-slate-100 text-slate-600')}>
+                      <span
+                        className={
+                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg ' +
+                          (active
+                            ? 'bg-sky-700 text-white'
+                            : 'bg-slate-100 text-slate-600')
+                        }
+                      >
                         🏢
                       </span>
+
                       <span className="min-w-0 flex-1">
-                        <span className="block break-words text-sm font-bold text-slate-900">{vendor.name}</span>
-                        <span className="mt-1 block text-xs text-slate-500">{vendor.phone || 'No phone number'}</span>
+                        <span className="block break-words text-sm font-bold text-slate-900">
+                          {vendor.name}
+                        </span>
+
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {vendor.phone || 'No phone number'}
+                        </span>
+
                         <span className="mt-2 flex flex-wrap items-center gap-2">
-                          <span className={'rounded-full px-2 py-0.5 text-[10px] font-bold ' + (vendor.outstanding > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')}>
-                            {vendor.outstanding > 0 ? 'Outstanding' : 'Settled'}
+                          <span
+                            className={
+                              'rounded-full px-2 py-0.5 text-[10px] font-bold ' +
+                              (balance > 0
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800')
+                            }
+                          >
+                            {balance > 0 ? 'Outstanding' : 'Settled'}
                           </span>
-                          <span className="text-[10px] text-slate-400">{vendor.termsDays} day terms</span>
+
+                          <span className="text-[10px] text-slate-400">
+                            {Number(vendor.termsDays) || 0} day terms
+                          </span>
                         </span>
                       </span>
+
                       <span className="shrink-0 text-right">
-                        <span className="block text-[10px] text-slate-400">We owe</span>
-                        <span className="mt-1 block text-sm font-bold tabular-nums text-slate-900">{bdt(vendor.outstanding)}</span>
-                        <span className="mt-2 block text-[10px] font-semibold text-sky-700">{active ? 'Selected' : 'Open →'}</span>
+                        <span className="block text-[10px] text-slate-400">
+                          We owe
+                        </span>
+
+                        <span className="mt-1 block text-sm font-bold tabular-nums text-slate-900">
+                          {bdt(balance)}
+                        </span>
+
+                        <span className="mt-2 block text-[10px] font-semibold text-sky-700">
+                          {active ? 'Selected' : 'Open →'}
+                        </span>
                       </span>
                     </div>
                   </button>
@@ -958,15 +1676,33 @@ export default function Vendors() {
 
         <div className="min-w-0">
           {selected ? (
-            <VendorAccount key={selectedId} id={selectedId} onChange={() => load()} />
+            <VendorAccount
+              key={selectedId}
+              id={selectedId}
+              onChange={() => void load()}
+            />
           ) : (
-            <section className={panel + ' flex min-h-[390px] flex-col items-center justify-center p-8 text-center'}>
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-50 text-3xl">🏢</div>
-              <h3 className="mt-4 font-bold text-slate-900">Choose a supplier account</h3>
+            <section
+              className={`${panel} flex min-h-[390px] flex-col items-center justify-center p-8 text-center`}
+            >
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-50 text-3xl">
+                🏢
+              </div>
+
+              <h3 className="mt-4 font-bold text-slate-900">
+                Choose a supplier account
+              </h3>
+
               <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                Select a vendor from the directory to see their open bills, record payments, review purchase activity and generate statements.
+                Select a vendor from the directory to see their open bills,
+                record payments, review purchase activity and generate statements.
               </p>
-              <button type="button" className={secondary + ' mt-5'} onClick={() => setShowCreate(true)}>
+
+              <button
+                type="button"
+                className={`${secondary} mt-5`}
+                onClick={() => setShowCreate(true)}
+              >
                 + Create a vendor
               </button>
             </section>
