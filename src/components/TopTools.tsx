@@ -6,23 +6,22 @@ import { call } from '../api/client';
 //     The "+ Create" button was removed on request; creating things now lives in the menus. ═══
 type Hit = { to: string; text: string; kind: 'Product' | 'Customer' | 'Invoice' };
 const BADGE: Record<Hit['kind'], string> = { Product: 'bg-sky-100 text-sky-800', Customer: 'bg-emerald-100 text-emerald-800', Invoice: 'bg-amber-100 text-amber-800' };
-const FRESH_MS = 60_000;   // reuse the loaded lists for a minute instead of refetching on every focus
 
 export default function TopTools() {
   const [q, setQ] = useState(''); const [all, setAll] = useState<Hit[] | null>(null); const [failed, setFailed] = useState(false);
   const [focus, setFocus] = useState(false); const [pick, setPick] = useState(0);
-  const loadedAt = useRef(0); const input = useRef<HTMLInputElement>(null); const nav = useNavigate();
+  const loadingRef = useRef(false); const input = useRef<HTMLInputElement>(null); const nav = useNavigate();
 
   const load = () => {
-    if (all && Date.now() - loadedAt.current < FRESH_MS) return;
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setFailed(false);
     Promise.all([call<any[]>('listProducts', {}), call<any[]>('listCustomers', {}), call<any[]>('listSales', {})]).then(([p, c, s]) => {
-      loadedAt.current = Date.now();
       setAll([
         ...p.map((x): Hit => ({ kind: 'Product', text: x.name + ' · ' + x.sku, to: '/inventory?q=' + encodeURIComponent(x.sku) })),
         ...c.map((x): Hit => ({ kind: 'Customer', text: x.name + ' ' + (x.phone || ''), to: '/customers?id=' + x.customerId })),
         ...s.map((x): Hit => ({ kind: 'Invoice', text: x.invoiceNo + ' · ' + x.customerName, to: '/sales?q=' + encodeURIComponent(x.invoiceNo) }))]);
-    }).catch(() => { setFailed(true); setAll(a => a ?? []); });
+    }).catch(() => { setFailed(true); setAll(a => a ?? []); }).finally(() => { loadingRef.current = false; });
   };
 
   // Press "/" anywhere (outside a form field) to jump to search.
