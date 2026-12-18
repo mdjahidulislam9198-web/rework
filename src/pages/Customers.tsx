@@ -1,5 +1,11 @@
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { call } from '../api/client';
 import { ask } from '../lib/ui';
@@ -129,9 +135,9 @@ function EmptyState({
   );
 }
 
-// ─────────────────────────────────────────────────────────────
+// ------------------------------------------------------------
 // Customer statement
-// ─────────────────────────────────────────────────────────────
+// ------------------------------------------------------------
 
 function Statement({ id }: { id: string }) {
   const [from, setFrom] = useState('');
@@ -141,9 +147,14 @@ function Statement({ id }: { id: string }) {
   const [loading, setLoading] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
 
+  const requestRef = useRef(0);
+
   useEffect(() => {
+    requestRef.current += 1;
     setStatement(null);
     setError('');
+    setFrom('');
+    setTo('');
   }, [id]);
 
   const payload = () => ({
@@ -153,16 +164,23 @@ function Statement({ id }: { id: string }) {
   });
 
   async function loadStatement() {
+    const requestId = ++requestRef.current;
+
     setLoading(true);
     setError('');
 
     try {
       const result = await call<StatementData>('getStatement', payload());
+
+      if (requestId !== requestRef.current) return;
       setStatement(result);
     } catch (e: any) {
+      if (requestId !== requestRef.current) return;
       setError(e.message || 'Could not load the statement.');
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -197,6 +215,7 @@ function Statement({ id }: { id: string }) {
               type="date"
               className={`${input} mt-1`}
               value={from}
+              max={to || undefined}
               onChange={e => setFrom(e.target.value)}
             />
           </label>
@@ -207,6 +226,7 @@ function Statement({ id }: { id: string }) {
               type="date"
               className={`${input} mt-1`}
               value={to}
+              min={from || undefined}
               onChange={e => setTo(e.target.value)}
             />
           </label>
@@ -248,12 +268,14 @@ function Statement({ id }: { id: string }) {
                 {money(statement.opening)}
               </p>
             </div>
+
             <div className="rounded-xl bg-sky-50 p-3">
               <p className="text-xs text-sky-700">Closing balance</p>
               <p className="mt-1 font-bold text-sky-800">
                 {money(statement.closing)}
               </p>
             </div>
+
             <div className="col-span-2 rounded-xl bg-slate-50 p-3 sm:col-span-1">
               <p className="text-xs text-slate-500">Transactions</p>
               <p className="mt-1 font-bold text-slate-800">
@@ -273,6 +295,7 @@ function Statement({ id }: { id: string }) {
                   <th className="text-right">Balance</th>
                 </tr>
               </thead>
+
               <tbody>
                 <tr>
                   <td>—</td>
@@ -300,6 +323,7 @@ function Statement({ id }: { id: string }) {
                   </tr>
                 ))}
               </tbody>
+
               <tfoot>
                 <tr className="font-bold">
                   <td colSpan={4}>Closing balance</td>
@@ -314,9 +338,9 @@ function Statement({ id }: { id: string }) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
+// ------------------------------------------------------------
 // Customer detail and payment collection
-// ─────────────────────────────────────────────────────────────
+// ------------------------------------------------------------
 
 function Detail({
   id,
@@ -338,19 +362,26 @@ function Detail({
   const [saving, setSaving] = useState(false);
 
   const requestKey = useRef(crypto.randomUUID());
+  const detailRequestRef = useRef(0);
 
   async function load() {
+    const requestId = ++detailRequestRef.current;
     setError('');
 
     try {
       const result = await call<CustomerDetails>('getCustomer', {
         customerId: id,
       });
+
+      if (requestId !== detailRequestRef.current) return;
       setData(result);
     } catch (e: any) {
+      if (requestId !== detailRequestRef.current) return;
       setError(e.message || 'Could not load customer details.');
     } finally {
-      setLoading(false);
+      if (requestId === detailRequestRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -371,7 +402,13 @@ function Detail({
         setMethods(result);
         setPayments([emptyLine(result[0]?.code)]);
       })
-      .catch((e: any) => setError(e.message || 'Could not load payment methods.'));
+      .catch((e: any) =>
+        setError(e.message || 'Could not load payment methods.'),
+      );
+
+    return () => {
+      detailRequestRef.current += 1;
+    };
   }, [id]);
 
   useEffect(() => {
@@ -428,7 +465,11 @@ function Detail({
     setSaving(true);
 
     try {
-      const result: any = await call('receivePayment', body, requestKey.current);
+      const result: any = await call(
+        'receivePayment',
+        body,
+        requestKey.current,
+      );
 
       setMessage(`Payment received successfully: ${money(result.total)}.`);
       setAllocations({});
@@ -445,7 +486,9 @@ function Detail({
   }
 
   async function reversePayment(txnId: string) {
-    const reason = await ask('Reason for reversing this receipt (required):');
+    const reason = await ask(
+      'Reason for reversing this receipt (required):',
+    );
 
     if (!reason) return;
 
@@ -464,6 +507,7 @@ function Detail({
   if (loading) {
     return (
       <div className={`${panel} p-8 text-center text-sm text-slate-500`}>
+        <div className="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-2 border-sky-100 border-t-sky-700" />
         Loading customer account…
       </div>
     );
@@ -774,9 +818,9 @@ function Detail({
   );
 }
 
-// ─────────────────────────────────────────────────────────────
+// ------------------------------------------------------------
 // Customers page
-// ─────────────────────────────────────────────────────────────
+// ------------------------------------------------------------
 
 export default function Customers() {
   const [searchParams] = useSearchParams();
@@ -786,8 +830,13 @@ export default function Customers() {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState(searchParams.get('id') || '');
   const [showForm, setShowForm] = useState(searchParams.has('new'));
+  const [drawerOpen, setDrawerOpen] = useState(Boolean(searchParams.get('id')));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const listRequestRef = useRef(0);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -797,29 +846,86 @@ export default function Customers() {
   });
 
   async function loadCustomers() {
+    const requestId = ++listRequestRef.current;
+
     setError('');
     setLoading(true);
 
     try {
       const result = await call<Customer[]>('listCustomers', { search });
+
+      if (requestId !== listRequestRef.current) return;
+
       setCustomers(result || []);
     } catch (e: any) {
+      if (requestId !== listRequestRef.current) return;
       setError(e.message || 'Could not load customers.');
     } finally {
-      setLoading(false);
+      if (requestId === listRequestRef.current) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
     loadCustomers();
+
+    return () => {
+      listRequestRef.current += 1;
+    };
   }, [search]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeDrawer();
+      }
+
+      if (event.key === 'Tab') {
+        const drawer = document.getElementById('customer-detail-drawer');
+        if (!drawer) return;
+
+        const focusable = drawer.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        );
+
+        if (!focusable.length) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (
+          !event.shiftKey &&
+          document.activeElement === last
+        ) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+
+    requestAnimationFrame(() => {
+      closeButtonRef.current?.focus();
+    });
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [drawerOpen]);
 
   const stats = useMemo(() => {
     const total = customers.length;
     const owing = customers.filter(c => c.outstanding > 0);
     const balance = customers.reduce(
       (sum, customer) => sum + (customer.outstanding || 0),
-      0
+      0,
     );
 
     return {
@@ -851,6 +957,7 @@ export default function Customers() {
 
       if (result.customerId) {
         setSelectedId(result.customerId);
+        setDrawerOpen(true);
       }
     } catch (e: any) {
       setError(e.message || 'Could not create customer.');
@@ -861,9 +968,33 @@ export default function Customers() {
     setForm(current => ({ ...current, [field]: value }));
   }
 
+  function openCustomer(customerId: string) {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    setSelectedId(customerId);
+    setDrawerOpen(true);
+  }
+
+  function closeDrawer() {
+    setDrawerOpen(false);
+
+    requestAnimationFrame(() => {
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    });
+  }
+
+  const selectedCustomer = customers.find(
+    customer => customer.customerId === selectedId,
+  );
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6 pb-8">
+      {/* Page heading */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">
             Customer management
@@ -886,11 +1017,22 @@ export default function Customers() {
       </div>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
         </div>
       )}
 
+      {/* Customer metrics */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           label="Customers found"
@@ -918,13 +1060,19 @@ export default function Customers() {
         />
       </div>
 
+      {/* Add customer form */}
       {showForm && (
         <section className={`${panel} overflow-hidden`}>
-          <div className="border-b border-slate-100 p-4">
-            <h3 className="font-bold text-slate-900">Add a new customer</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              Enter the customer's basic information.
-            </p>
+          <div className="flex items-center justify-between border-b border-slate-100 p-4">
+            <div>
+              <h3 className="font-bold text-slate-900">Add a new customer</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Enter the customer's basic information.
+              </p>
+            </div>
+            <span className="rounded-lg bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
+              New account
+            </span>
           </div>
 
           <form onSubmit={addCustomer} className="grid gap-4 p-4 sm:grid-cols-2">
@@ -988,26 +1136,35 @@ export default function Customers() {
         </section>
       )}
 
+      {/* Customer directory */}
       <section className={`${panel} overflow-hidden`}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
+        <div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center">
           <div>
             <h3 className="font-bold text-slate-900">Customer directory</h3>
             <p className="mt-1 text-sm text-slate-500">
-              Search and select a customer to view their account.
+              Search and open a customer account to view its full details.
             </p>
           </div>
 
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+          <span className="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
             {customers.length} results
           </span>
         </div>
 
         <div className="border-b border-slate-100 p-4">
+          <label
+            htmlFor="customer-search"
+            className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+          >
+            Search customers
+          </label>
+
           <div className="relative">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
               ⌕
             </span>
             <input
+              id="customer-search"
               aria-label="Search customers by name or phone"
               className={`${input} pl-9`}
               placeholder="Search by customer name or phone number…"
@@ -1017,97 +1174,160 @@ export default function Customers() {
           </div>
         </div>
 
-        <div className="grid min-h-[360px] lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.5fr)]">
-          <div className="border-b border-slate-100 lg:border-b-0 lg:border-r">
-            <div className="flex items-center justify-between bg-slate-50 px-4 py-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Customers
-              </p>
-              <p className="text-xs text-slate-400">Select an account</p>
-            </div>
+        {loading ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-4 py-14">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-100 border-t-sky-700" />
+            <p className="text-sm text-slate-500">Loading customers…</p>
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              title="No customers found"
+              detail={
+                search
+                  ? 'Try a different search.'
+                  : 'Add your first customer to get started.'
+              }
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead>
+                <tr>
+                  <th>Customer</th>
+                  <th>Phone</th>
+                  <th>Account status</th>
+                  <th className="text-right">Outstanding</th>
+                  <th className="text-right">Account</th>
+                </tr>
+              </thead>
 
-            {loading ? (
-              <p className="p-5 text-sm text-slate-500">Loading customers…</p>
-            ) : customers.length === 0 ? (
-              <div className="p-4">
-                <EmptyState
-                  title="No customers found"
-                  detail={search ? 'Try a different search.' : 'Add your first customer to get started.'}
-                />
-              </div>
-            ) : (
-              <div className="max-h-[650px] overflow-y-auto">
-                {customers.map(customer => {
-                  const active = selectedId === customer.customerId;
-
-                  return (
-                    <button
-                      type="button"
-                      key={customer.customerId}
-                      onClick={() => setSelectedId(customer.customerId)}
-                      className={`flex w-full items-center gap-3 border-b border-slate-100 p-4 text-left transition ${
-                        active
-                          ? 'bg-sky-50 ring-inset ring-2 ring-sky-200'
-                          : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-bold ${
-                        active
-                          ? 'bg-sky-700 text-white'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {customer.name?.trim()?.charAt(0)?.toUpperCase() || '?'}
-                      </span>
-
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold text-slate-800">
-                          {customer.name}
+              <tbody>
+                {customers.map(customer => (
+                  <tr key={customer.customerId}>
+                    <td>
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-sm font-bold text-sky-800">
+                          {customer.name?.trim()?.charAt(0)?.toUpperCase() || '?'}
                         </span>
-                        <span className="mt-1 block truncate text-xs text-slate-500">
-                          {customer.phone || 'No phone number'}
-                        </span>
-                      </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-800">
+                            {customer.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-400">
+                            {customer.customerId}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
 
-                      <span className="shrink-0 text-right">
-                        <span className={`block text-sm font-bold ${
+                    <td className="whitespace-nowrap text-slate-600">
+                      {customer.phone || '—'}
+                    </td>
+
+                    <td>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          customer.isActive === false
+                            ? 'bg-slate-100 text-slate-600'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {customer.isActive === false ? 'Inactive' : 'Active'}
+                      </span>
+                    </td>
+
+                    <td className="whitespace-nowrap text-right font-semibold tabular-nums">
+                      <span
+                        className={
                           customer.outstanding > 0
                             ? 'text-amber-700'
                             : 'text-emerald-700'
-                        }`}>
-                          {customer.outstanding > 0
-                            ? money(customer.outstanding)
-                            : 'Settled'}
-                        </span>
-                        <span className="mt-1 block text-[11px] text-slate-400">
-                          {active ? 'Selected' : 'View account'}
-                        </span>
+                        }
+                      >
+                        {money(customer.outstanding)}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    </td>
 
-          <div className="min-w-0 bg-slate-50/60 p-3 sm:p-4">
-            {selectedId && customers.some(c => c.customerId === selectedId) ? (
-              <Detail
-                key={selectedId}
-                id={selectedId}
-                admin={admin}
-                onChange={loadCustomers}
-              />
-            ) : (
-              <div className="flex min-h-[320px] items-center justify-center">
-                <EmptyState
-                  title="Select a customer"
-                  detail="Choose a customer from the directory to see their account, invoices and payment history."
-                />
-              </div>
-            )}
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-800"
+                        onClick={() => openCustomer(customer.customerId)}
+                      >
+                        View account →
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        )}
       </section>
+
+      {/* Customer account drawer */}
+      {drawerOpen && selectedId && (
+        <div
+          className="fixed inset-0 z-[100] flex justify-end bg-slate-950/40 backdrop-blur-[2px]"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) {
+              closeDrawer();
+            }
+          }}
+        >
+          <aside
+            id="customer-detail-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customer-drawer-title"
+            className="flex h-full w-full max-w-4xl flex-col overflow-hidden bg-slate-50 shadow-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-sky-700">
+                  Customer workspace
+                </p>
+                <h2
+                  id="customer-drawer-title"
+                  className="mt-1 truncate text-lg font-bold text-slate-900"
+                >
+                  {selectedCustomer?.name || 'Customer account'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Account details, receivables, payments and statements
+                </p>
+              </div>
+
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={closeDrawer}
+                aria-label="Close customer account"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-2xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
+              {selectedCustomer ? (
+                <Detail
+                  key={selectedId}
+                  id={selectedId}
+                  admin={admin}
+                  onChange={loadCustomers}
+                />
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                  This customer is not in the current search results. Clear the search or refresh the directory.
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
