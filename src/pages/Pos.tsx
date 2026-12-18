@@ -38,6 +38,12 @@ type Line = {
   disc: string;
 };
 
+type InvoiceState =
+  | { s: 'busy' }
+  | { s: 'ready'; d: any }
+  | { s: 'error'; msg: string }
+  | null;
+
 const FALLBACK: Method[] = [
   { code: 'CASH', label: 'Cash' },
   { code: 'BANK', label: 'Bank' },
@@ -48,7 +54,7 @@ const FALLBACK: Method[] = [
 const WALK = 'CUS-000001';
 
 const inputClass =
-  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100';
+  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-100';
 
 const primaryButton =
   'rounded-xl bg-sky-700 px-4 py-3 font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50';
@@ -67,37 +73,48 @@ export default function Pos() {
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [customerError, setCustomerError] = useState('');
+
   const [cart, setCart] = useState<Line[]>([]);
   const [cid, setCid] = useState(WALK);
-
   const [invDisc, setInvDisc] = useState('');
   const [due, setDue] = useState('');
   const [pays, setPays] = useState<PayLine[]>([emptyLine()]);
 
   const [quote, setQuote] = useState<any>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+
   const [err, setErr] = useState('');
   const [done, setDone] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [inv, setInv] = useState<InvoiceState>(null);
 
-  const [inv, setInv] = useState<{
-    s: 'busy' | 'ready' | 'error';
-    d?: any;
-    msg?: string;
-  } | null>(null);
-
+  // These refs protect against overlapping requests and rapid repeated clicks.
+  const quoteRequestRef = useRef(0);
+  const productRequestRef = useRef(0);
+  const invoiceRequestRef = useRef(0);
+  const sellLockRef = useRef(false);
   const key = useRef(crypto.randomUUID());
 
   async function loadProds() {
+    const requestId = ++productRequestRef.current;
     setLoading(true);
     setLoadError('');
 
     try {
       const result = await call<Prod[]>('listProducts', {});
-      setProds(result);
+      if (requestId === productRequestRef.current) {
+        setProds(result);
+      }
     } catch (e: any) {
-      setLoadError(e.message || 'Could not load products.');
+      if (requestId === productRequestRef.current) {
+        setLoadError(e.message || 'Could not load products.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === productRequestRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -106,7 +123,9 @@ export default function Pos() {
 
     call<Cust[]>('listCustomers', {})
       .then(setCusts)
-      .catch((e: any) => setErr('Could not load customers: ' + e.message));
+      .catch((e: any) =>
+        setCustomerError(e.message || 'Could not load customers.'),
+      );
 
     call<Method[]>('listPaymentMethods', {})
       .then(m => {
@@ -116,39 +135,52 @@ export default function Pos() {
         }
       })
       .catch(() => {
-        // Keep the built-in payment methods for older backends.
+        // Keep the built-in methods for older backends.
       });
+
+    return () => {
+      productRequestRef.current += 1;
+      quoteRequestRef.current += 1;
+      invoiceRequestRef.current += 1;
+    };
   }, []);
 
-  // Build the sale payload. The server remains responsible for final pricing.
+  // Build the existing sale payload. The backend remains authoritative
+  // for stock, pricing, discounts, tax and final sale validation.
   function payload(): any | null {
     const items: any[] = [];
 
-    for (const l of cart) {
-      const qty = parseQty(l.qty);
+    for (const line of cart) {
+      const qty = parseQty(line.qty);
 
-      if (!qty || notWhole(l.p.unit, qty)) return null;
+      if (!qty || notWhole(line.p.unit, qty)) return null;
 
-      const disc = l.disc.trim() ? parseBdt(l.disc) : 0;
-      if (disc === null) return null;
+      const discount = line.disc.trim()
+        ? parseBdt(line.disc)
+        : 0;
+
+      if (discount === null) return null;
 
       const item: any = {
-        productId: l.p.productId,
+        productId: line.p.productId,
         qty,
       };
 
-      if (disc) item.discount = disc;
+      if (discount) item.discount = discount;
 
       if (admin) {
-        const price = parseBdt(l.price);
+        const price = parseBdt(line.price);
         if (price === null) return null;
-        if (price !== l.p.sellingPrice) item.unitPrice = price;
+        if (price !== line.p.sellingPrice) item.unitPrice = price;
       }
 
       items.push(item);
     }
 
-    const invoiceDiscount = invDisc.trim() ? parseBdt(invDisc) : 0;
+    const invoiceDiscount = invDisc.trim()
+      ? parseBdt(invDisc)
+      : 0;
+
     if (invoiceDiscount === null) return null;
 
     const body: any = {
@@ -156,48 +188,63 @@ export default function Pos() {
       items,
     };
 
-    if (invoiceDiscount) body.invoiceDiscount = invoiceDiscount;
+    if (invoiceDiscount) {
+      body.invoiceDiscount = invoiceDiscount;
+    }
 
     return body;
   }
 
-  // Request the server's exact quote after the bill changes.
+  // Obtain a fresh server quote whenever bill inputs change.
   useEffect(() => {
+    const requestId = ++quoteRequestRef.current;
+
     key.current = crypto.randomUUID();
     setQuote(null);
-
-    if (!cart.length) return;
+    setQuoteError('');
 
     const body = payload();
-    if (!body) return;
 
-    let stale = false;
+    if (!cart.length || !body) {
+      setQuoteLoading(false);
+      return;
+    }
 
-    const timer = setTimeout(() => {
+    setQuoteLoading(true);
+
+    const timer = window.setTimeout(() => {
       call('quoteSale', body)
         .then(result => {
-          if (stale) return;
+          if (requestId !== quoteRequestRef.current) return;
           setQuote(result);
-          setErr('');
+          setQuoteError('');
         })
         .catch((e: any) => {
-          if (stale) return;
+          if (requestId !== quoteRequestRef.current) return;
 
-          setErr(
-            e.message +
-              (/Unknown action/.test(e.message)
+          setQuoteError(
+            (e.message || 'Could not calculate the server quote.') +
+              (/Unknown action/.test(e.message || '')
                 ? ' The backend may need to be updated and redeployed.'
                 : ''),
           );
+        })
+        .finally(() => {
+          if (requestId === quoteRequestRef.current) {
+            setQuoteLoading(false);
+          }
         });
     }, 400);
 
     return () => {
-      stale = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
+      if (requestId === quoteRequestRef.current) {
+        quoteRequestRef.current += 1;
+      }
     };
   }, [cart, cid, invDisc]);
 
+  // A new payment breakdown or due date is a new submission attempt.
   useEffect(() => {
     key.current = crypto.randomUUID();
   }, [pays, due]);
@@ -209,22 +256,30 @@ export default function Pos() {
     ...Array.from(new Set(prods.map(catOf))).sort(),
   ];
 
-  const shown = prods.filter(p => {
-    const matchesCategory = cat === 'All' || catOf(p) === cat;
-    const searchText = (p.name + ' ' + p.sku).toLowerCase();
-    const matchesSearch = searchText.includes(q.trim().toLowerCase());
+  const shown = prods.filter(product => {
+    const matchesCategory =
+      cat === 'All' || catOf(product) === cat;
 
-    return matchesCategory && matchesSearch;
+    const searchText =
+      (product.name + ' ' + product.sku).toLowerCase();
+
+    return (
+      matchesCategory &&
+      searchText.includes(q.trim().toLowerCase())
+    );
   });
 
-  function add(p: Prod) {
+  function add(product: Prod) {
+    if (product.qty <= 0 || busy) return;
+
     setDone(null);
+    setErr('');
     setQ('');
     setPay(false);
 
     setCart(current => {
       const index = current.findIndex(
-        line => line.p.productId === p.productId,
+        line => line.p.productId === product.productId,
       );
 
       if (index >= 0) {
@@ -232,7 +287,9 @@ export default function Pos() {
           i === index
             ? {
                 ...line,
-                qty: String((parseQty(line.qty) || 0) / 1000 + 1),
+                qty: String(
+                  ((parseQty(line.qty) || 0) / 1000) + 1,
+                ),
               }
             : line,
         );
@@ -241,9 +298,9 @@ export default function Pos() {
       return [
         ...current,
         {
-          p,
+          p: product,
           qty: '1',
-          price: (p.sellingPrice / 100).toFixed(2),
+          price: (product.sellingPrice / 100).toFixed(2),
           disc: '',
         },
       ];
@@ -284,8 +341,9 @@ export default function Pos() {
       : 0;
 
     return (
-      Math.round((parseQty(line.qty) || 0) * price / 1000) -
-      discount
+      Math.round(
+        ((parseQty(line.qty) || 0) * price) / 1000,
+      ) - discount
     );
   }
 
@@ -302,20 +360,36 @@ export default function Pos() {
   const dueAmt = total === null ? null : total - paid;
 
   function prepareInvoice(saleId: string) {
+    const requestId = ++invoiceRequestRef.current;
     setInv({ s: 'busy' });
 
     call('getInvoice', { saleId })
-      .then(data => setInv({ s: 'ready', d: data }))
-      .catch((e: any) => setInv({ s: 'error', msg: e.message }));
+      .then(data => {
+        if (requestId === invoiceRequestRef.current) {
+          setInv({ s: 'ready', d: data });
+        }
+      })
+      .catch((e: any) => {
+        if (requestId === invoiceRequestRef.current) {
+          setInv({
+            s: 'error',
+            msg: e.message || 'Could not prepare invoice.',
+          });
+        }
+      });
   }
 
   async function sell() {
+    if (sellLockRef.current || busy) return;
+
     setErr('');
 
     const body = payload();
 
     if (!body) {
-      setErr('Check quantities, prices and discounts. Please enter valid numbers.');
+      setErr(
+        'Check quantities, prices and discounts. Please enter valid numbers.',
+      );
       return;
     }
 
@@ -324,6 +398,17 @@ export default function Pos() {
       return;
     }
 
+    if (total === null || total < 0) {
+      setErr('The sale total is invalid. Review the bill before saving.');
+      return;
+    }
+
+    if (dueAmt === null || dueAmt < 0) {
+      setErr('Payment cannot be greater than the sale total.');
+      return;
+    }
+
+    sellLockRef.current = true;
     setBusy(true);
 
     try {
@@ -346,16 +431,18 @@ export default function Pos() {
       setDue('');
       setPays([emptyLine(methods[0]?.code)]);
       setCid(WALK);
+      setOpenId('');
 
-      loadProds();
+      await loadProds();
     } catch (e: any) {
       setErr(
-        e.message +
+        (e.message || 'The sale could not be saved.') +
           (e instanceof ApiError && e.code === 'NETWORK'
-            ? ' You can try Sell again. The same request key prevents duplicate saving.'
+            ? ' You can retry. The same request key is retained to help prevent duplicate saving.'
             : ''),
       );
     } finally {
+      sellLockRef.current = false;
       setBusy(false);
     }
   }
@@ -366,13 +453,50 @@ export default function Pos() {
     0,
   );
 
+  const hasInvalidQuantity = cart.some(line => {
+    const quantity = parseQty(line.qty);
+    return (
+      !quantity ||
+      notWhole(line.p.unit, quantity)
+    );
+  });
+
+  const hasInvalidDiscount = cart.some(line => {
+    const discount = line.disc.trim()
+      ? parseBdt(line.disc)
+      : 0;
+    return discount === null;
+  });
+
+  const hasInvalidPrice = admin && cart.some(
+    line => parseBdt(line.price) === null,
+  );
+
+  const canContinue =
+    !!cart.length &&
+    !hasInvalidQuantity &&
+    !hasInvalidDiscount &&
+    !hasInvalidPrice &&
+    total !== null &&
+    total >= 0 &&
+    !quoteLoading &&
+    !quoteError;
+
+  const canComplete =
+    canContinue &&
+    !!quote &&
+    pp.ok &&
+    dueAmt !== null &&
+    dueAmt >= 0 &&
+    !busy;
+
   return (
     <div className="space-y-5 pb-24 xl:pb-4">
       {/* Page heading */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-sm font-medium text-sky-700">
-            POINT OF SALE
+          <div className="text-xs font-bold uppercase tracking-wider text-sky-700">
+            Point of sale
           </div>
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             New sale
@@ -382,21 +506,26 @@ export default function Pos() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-lg">
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-xl">
             🛒
           </span>
           <div>
-            <div className="text-xs text-slate-500">Items in bill</div>
-            <div className="font-bold text-slate-900">{cartCount}</div>
+            <div className="text-xs text-slate-500">Bill lines</div>
+            <div className="font-bold tabular-nums text-slate-900">
+              {cartCount}
+            </div>
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Successful sale */}
       {done && (
-        <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-green-900">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section
+          role="status"
+          className="rounded-2xl border border-green-200 bg-green-50 p-4 text-green-950"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="font-bold">Sale saved successfully</div>
               <div className="mt-1 text-sm">
@@ -411,20 +540,25 @@ export default function Pos() {
                 )}
               </div>
             </div>
-
             <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-semibold">
               Completed
             </span>
           </div>
 
           <div className="mt-3 text-sm">
-            {inv?.s === 'busy' && 'Preparing invoice PDF…'}
+            {inv?.s === 'busy' && (
+              <span className="text-green-800">
+                Preparing invoice PDF…
+              </span>
+            )}
 
             {inv?.s === 'ready' && (
               <button
                 type="button"
-                className="font-semibold underline"
-                onClick={() => downloadPdf(inv.d.base64, inv.d.name)}
+                className="font-semibold underline underline-offset-2"
+                onClick={() =>
+                  downloadPdf(inv.d.base64, inv.d.name)
+                }
               >
                 Download invoice (PDF)
               </button>
@@ -443,7 +577,7 @@ export default function Pos() {
               </span>
             )}
           </div>
-        </div>
+        </section>
       )}
 
       {err && (
@@ -509,7 +643,6 @@ export default function Pos() {
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                   ⌕
                 </span>
-
                 <input
                   className={inputClass + ' pl-10'}
                   placeholder="Search product name or SKU..."
@@ -517,11 +650,12 @@ export default function Pos() {
                   onChange={e => setQ(e.target.value)}
                   onKeyDown={e => {
                     const first = shown.find(p => p.qty > 0);
-
                     if (e.key === 'Enter' && q.trim() && first) {
+                      e.preventDefault();
                       add(first);
                     }
                   }}
+                  aria-label="Search products by name or SKU"
                 />
               </div>
 
@@ -534,6 +668,15 @@ export default function Pos() {
                   Clear search
                 </button>
               )}
+
+              <button
+                type="button"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                onClick={loadProds}
+                disabled={loading}
+              >
+                {loading ? 'Refreshing…' : 'Refresh stock'}
+              </button>
             </div>
 
             {/* Mobile and tablet category filters */}
@@ -566,7 +709,6 @@ export default function Pos() {
                 {shown.length} product{shown.length === 1 ? '' : 's'} found
               </p>
             </div>
-
             <span className="rounded-lg bg-white px-3 py-2 text-xs text-slate-500 shadow-sm">
               Select a product to add it
             </span>
@@ -620,14 +762,13 @@ export default function Pos() {
                 const selected = cart.find(
                   line => line.p.productId === product.productId,
                 );
-
                 const available = product.qty > 0;
 
                 return (
                   <button
                     key={product.productId}
                     type="button"
-                    disabled={!available}
+                    disabled={!available || busy}
                     onClick={() => add(product)}
                     className={
                       'group flex min-h-40 flex-col rounded-2xl border bg-white p-3 text-left shadow-sm transition sm:min-h-44 sm:p-4 ' +
@@ -640,7 +781,6 @@ export default function Pos() {
                       <span className="line-clamp-2 text-sm font-bold leading-snug text-slate-800 sm:text-base">
                         {product.name}
                       </span>
-
                       {selected && (
                         <span className="shrink-0 rounded-lg bg-sky-700 px-2 py-1 text-xs font-bold text-white">
                           {selected.qty}
@@ -666,15 +806,19 @@ export default function Pos() {
                         <div
                           className={
                             'mt-1 text-xs font-medium ' +
-                            (available ? 'text-green-700' : 'text-red-600')
+                            (available
+                              ? 'text-green-700'
+                              : 'text-red-600')
                           }
                         >
                           {available
-                            ? qtyFmt(product.qty) + ' ' + product.unit + ' available'
+                            ? qtyFmt(product.qty) +
+                              ' ' +
+                              product.unit +
+                              ' available'
                             : 'Out of stock'}
                         </div>
                       </div>
-
                       <span
                         className={
                           'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xl transition ' +
@@ -708,7 +852,6 @@ export default function Pos() {
                   {pay ? 'Payment details' : 'Current bill'}
                 </h3>
               </div>
-
               <div className="rounded-xl bg-white/10 px-3 py-2 text-center">
                 <div className="text-lg font-bold">{cartCount}</div>
                 <div className="text-[10px] text-slate-300">LINES</div>
@@ -716,15 +859,21 @@ export default function Pos() {
             </div>
 
             <div className="mt-3 flex items-center justify-between text-xs text-slate-300">
-              <span>{cartQuantity ? qtyFmt(cartQuantity) + ' total units' : 'No items yet'}</span>
+              <span>
+                {cartQuantity
+                  ? qtyFmt(cartQuantity) + ' total units'
+                  : 'No items yet'}
+              </span>
               {cart.length > 0 && (
                 <button
                   type="button"
                   className="text-slate-300 underline hover:text-white"
+                  disabled={busy}
                   onClick={() => {
                     setCart([]);
                     setPay(false);
                     setOpenId('');
+                    setErr('');
                   }}
                 >
                   Clear bill
@@ -754,7 +903,6 @@ export default function Pos() {
                 const id = line.p.productId;
                 const lineTotal =
                   quote?.lines?.[index]?.lineGross ?? lineEst(line);
-
                 const quantity = parseQty(line.qty);
                 const cost = line.p.purchasePrice || 0;
 
@@ -763,7 +911,9 @@ export default function Pos() {
                     line.p.unit + ' must be a whole number',
                   quantity !== null &&
                     quantity > line.p.qty &&
-                    'More than available stock (' + qtyFmt(line.p.qty) + ')',
+                    'More than available stock (' +
+                      qtyFmt(line.p.qty) +
+                      ')',
                   admin &&
                     cost > 0 &&
                     (parseBdt(line.price) ?? 0) < cost &&
@@ -803,7 +953,8 @@ export default function Pos() {
                         </div>
                         <button
                           type="button"
-                          className="mt-1 text-xs font-medium text-red-600 hover:text-red-800"
+                          disabled={busy}
+                          className="mt-1 text-xs font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
                           onClick={() =>
                             setCart(current =>
                               current.filter((_, i) => i !== index),
@@ -819,8 +970,9 @@ export default function Pos() {
                       <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1">
                         <button
                           type="button"
+                          disabled={busy}
                           aria-label={'Decrease ' + line.p.name}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg font-semibold text-slate-600 hover:bg-white"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg font-semibold text-slate-600 hover:bg-white disabled:opacity-40"
                           onClick={() => step(index, -1)}
                         >
                           −
@@ -830,6 +982,7 @@ export default function Pos() {
                           aria-label={'Quantity of ' + line.p.name}
                           className="w-14 bg-transparent text-center text-sm font-bold text-slate-800 outline-none"
                           inputMode="decimal"
+                          disabled={busy}
                           value={line.qty}
                           onChange={e =>
                             setLine(index, 'qty', e.target.value)
@@ -838,8 +991,9 @@ export default function Pos() {
 
                         <button
                           type="button"
+                          disabled={busy}
                           aria-label={'Increase ' + line.p.name}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg font-semibold text-slate-600 hover:bg-white"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg font-semibold text-slate-600 hover:bg-white disabled:opacity-40"
                           onClick={() => step(index, 1)}
                         >
                           +
@@ -849,7 +1003,8 @@ export default function Pos() {
                       <span className="text-xs text-slate-400">
                         {bdt(
                           admin
-                            ? parseBdt(line.price) ?? line.p.sellingPrice
+                            ? parseBdt(line.price) ??
+                                line.p.sellingPrice
                             : line.p.sellingPrice,
                         )}{' '}
                         / {line.p.unit}
@@ -875,7 +1030,7 @@ export default function Pos() {
                           <input
                             className={inputClass + ' mt-1'}
                             inputMode="decimal"
-                            disabled={!admin}
+                            disabled={!admin || busy}
                             value={line.price}
                             onChange={e =>
                               setLine(index, 'price', e.target.value)
@@ -888,6 +1043,7 @@ export default function Pos() {
                           <input
                             className={inputClass + ' mt-1'}
                             inputMode="decimal"
+                            disabled={busy}
                             value={line.disc}
                             onChange={e =>
                               setLine(index, 'disc', e.target.value)
@@ -918,12 +1074,22 @@ export default function Pos() {
                   </p>
                 </div>
 
+                {customerError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"
+                  >
+                    Customer list could not be loaded: {customerError}
+                  </div>
+                )}
+
                 <label className="block text-sm font-medium text-slate-700">
                   Customer
                   <select
                     className={inputClass + ' mt-1'}
                     value={cid}
                     onChange={e => setCid(e.target.value)}
+                    disabled={busy}
                   >
                     {custs.map(customer => (
                       <option
@@ -931,9 +1097,13 @@ export default function Pos() {
                         value={customer.customerId}
                       >
                         {customer.name}
-                        {customer.phone ? ' · ' + customer.phone : ''}
+                        {customer.phone
+                          ? ' · ' + customer.phone
+                          : ''}
                         {customer.outstanding
-                          ? ' (owes ' + bdt(customer.outstanding) + ')'
+                          ? ' (owes ' +
+                            bdt(customer.outstanding) +
+                            ')'
                           : ''}
                       </option>
                     ))}
@@ -945,6 +1115,7 @@ export default function Pos() {
                   <input
                     className={inputClass + ' mt-1'}
                     inputMode="decimal"
+                    disabled={busy}
                     value={invDisc}
                     onChange={e => setInvDisc(e.target.value)}
                     placeholder="0.00"
@@ -961,6 +1132,7 @@ export default function Pos() {
                       type="date"
                       className={inputClass + ' mt-1'}
                       value={due}
+                      disabled={busy}
                       onChange={e => setDue(e.target.value)}
                     />
                   </label>
@@ -971,7 +1143,7 @@ export default function Pos() {
                     Payment method
                   </h4>
                   <p className="mt-1 text-xs text-slate-500">
-                    Select a shortcut to fill the full amount, or split the payment.
+                    Choose a method to fill the full amount, or split the payment.
                   </p>
 
                   <div className="mt-3 grid grid-cols-2 gap-2">
@@ -979,7 +1151,7 @@ export default function Pos() {
                       <button
                         key={method.code}
                         type="button"
-                        disabled={total === null}
+                        disabled={total === null || busy}
                         className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-3 text-sm font-semibold text-sky-800 transition hover:border-sky-500 hover:bg-sky-100 disabled:opacity-50"
                         onClick={() =>
                           setPays([
@@ -1037,6 +1209,12 @@ export default function Pos() {
                         Payment is greater than the sale total.
                       </p>
                     )}
+
+                    {!pp.ok && (
+                      <p className="mt-2 text-xs text-red-700">
+                        {pp.error}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1049,7 +1227,7 @@ export default function Pos() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-sm text-slate-500">
-                    {quote ? 'Sale total' : 'Estimated total'}
+                    {quote ? 'Server-quoted total' : 'Estimated total'}
                   </div>
                   {quote?.vatTotal > 0 && (
                     <div className="mt-1 text-xs text-slate-400">
@@ -1063,23 +1241,42 @@ export default function Pos() {
                 </div>
               </div>
 
-              {total === null || total < 0 ? (
+              {quoteLoading && (
+                <p className="mt-2 text-xs text-sky-700">
+                  Calculating the latest server quote…
+                </p>
+              )}
+
+              {quoteError && (
+                <div
+                  role="alert"
+                  className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                >
+                  Quote unavailable: {quoteError}
+                </div>
+              )}
+
+              {!quote && !quoteLoading && !quoteError && (
+                <p className="mt-2 text-xs text-slate-500">
+                  This is an estimate. The server quote is required before completing the sale.
+                </p>
+              )}
+
+              {(hasInvalidQuantity ||
+                hasInvalidDiscount ||
+                hasInvalidPrice ||
+                total === null ||
+                total < 0) && (
                 <p className="mt-2 text-xs text-red-700">
                   Check quantities, prices and discounts before continuing.
                 </p>
-              ) : (
-                !quote && (
-                  <p className="mt-2 text-xs text-slate-400">
-                    Waiting for the server's final quote…
-                  </p>
-                )
               )}
 
               {!pay ? (
                 <button
                   type="button"
                   className={primaryButton + ' mt-4 w-full'}
-                  disabled={total === null || total < 0}
+                  disabled={!canContinue || busy}
                   onClick={() => setPay(true)}
                 >
                   Continue to payment →
@@ -1088,7 +1285,8 @@ export default function Pos() {
                 <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
                   <button
                     type="button"
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                    disabled={busy}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                     onClick={() => setPay(false)}
                   >
                     Back
@@ -1097,14 +1295,7 @@ export default function Pos() {
                   <button
                     type="button"
                     className={primaryButton}
-                    disabled={
-                      busy ||
-                      total === null ||
-                      total < 0 ||
-                      !pp.ok ||
-                      dueAmt === null ||
-                      dueAmt < 0
-                    }
+                    disabled={!canComplete}
                     onClick={sell}
                   >
                     {busy ? 'Saving sale…' : '✓ Complete sale'}
@@ -1130,13 +1321,12 @@ export default function Pos() {
         >
           <span>
             <span className="block text-sm font-bold">
-              View bill · {cartCount} items
+              View bill · {cartCount} lines
             </span>
             <span className="text-xs text-slate-300">
               Open checkout
             </span>
           </span>
-
           <span className="text-lg font-extrabold">
             {total === null ? '—' : bdt(total)}
           </span>
