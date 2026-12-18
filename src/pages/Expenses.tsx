@@ -158,6 +158,7 @@ export default function Expenses() {
   const [showCategoryForm, setShowCategoryForm] = useState(false);
 
   const requestKey = useRef(crypto.randomUUID());
+  const listRequestRef = useRef(0);
 
   // A changed expense form represents a new user action.
   // A retry without changing the form reuses the same request key.
@@ -183,6 +184,7 @@ export default function Expenses() {
   }
 
   async function loadExpenses() {
+    const requestId = ++listRequestRef.current;
     setLoading(true);
     try {
       const result = await call<ExpenseData>('listExpenses', {
@@ -192,15 +194,16 @@ export default function Expenses() {
         search: filter.search.trim(),
       });
 
+      if (requestId !== listRequestRef.current) return;
       setData({
         total: Number(result?.total || 0),
         count: Number(result?.count || 0),
         rows: Array.isArray(result?.rows) ? result.rows : [],
       });
     } catch (reason) {
-      fail(reason);
+      if (requestId === listRequestRef.current) fail(reason);
     } finally {
-      setLoading(false);
+      if (requestId === listRequestRef.current) setLoading(false);
     }
   }
 
@@ -221,7 +224,10 @@ export default function Expenses() {
       loadExpenses();
     }, 300);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      listRequestRef.current += 1;
+    };
   }, [filter]);
 
   const rows = data?.rows || [];
