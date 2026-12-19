@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { Component, useEffect, useState, type ErrorInfo, type ReactElement, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
 import TopTools from './components/TopTools';
@@ -36,14 +36,37 @@ function Countdown() {
   return <span className={'hidden text-xs md:inline ' + (soon ? 'font-semibold text-amber-200' : 'text-sky-100')} title="You will be signed out automatically">Session ends in {h > 0 ? h + 'h ' : ''}{m}m</span>;
 }
 
+// ═══ Quality helpers: a failing page shows a message instead of a blank app, and every screen gets a tab title ═══
+class PageGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error(error, info.componentStack); }
+  render() {
+    return this.state.failed
+      ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">This page could not be shown. Your data is safe. Try another page or refresh (Ctrl + F5). If it keeps happening, tell your administrator.</div>
+      : this.props.children;
+  }
+}
+const TITLES: Record<string, string> = { '/': 'Dashboard', '/sell': 'New sale', '/sales': 'Sales', '/customers': 'Customers', '/inventory': 'Inventory', '/purchases': 'Purchases', '/vendors': 'Vendors',
+  '/receivables': 'Receivables', '/payables': 'Payables', '/expenses': 'Expenses', '/accounting': 'Accounting', '/opening': 'Opening balances', '/users': 'Users', '/settings': 'Settings', '/account': 'Account' };
+function usePageQuality(pathname: string) {
+  useEffect(() => { document.title = (TITLES[pathname] ? TITLES[pathname] + ' · ' : '') + 'UNIO'; }, [pathname]);
+  useEffect(() => {   // scrollable tables must be reachable with the keyboard
+    const fix = () => document.querySelectorAll<HTMLElement>('main .overflow-x-auto:not([tabindex]), main .overflow-auto:not([tabindex])').forEach(el => { el.tabIndex = 0; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Scrollable table'); });
+    fix(); const mo = new MutationObserver(fix); mo.observe(document.querySelector('main')!, { childList: true, subtree: true }); return () => mo.disconnect();
+  }, [pathname]);
+}
+
 // ═══ App layout: dark brand bar (logo, search, user) + light menu strip + page area.
 //     CUSTOMIZE: add menu links in components/NavBar.tsx.
 //     NOTE: <div role="banner"> is used instead of <header> so any global `header {}` rule in index.css cannot restyle it. ═══
 function Layout() {
   const { user, logout } = useAuth();
   const at = useLocation();
+  usePageQuality(at.pathname);
   return (
     <div className="min-h-screen text-slate-800">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">Skip to content</a>
       <div role="banner" className="sticky top-0 z-40 shadow-sm">
         <div className="topbar bg-brand text-white">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
@@ -59,7 +82,7 @@ function Layout() {
         </div>
         <div className="border-b border-sky-200 bg-white"><div className="mx-auto max-w-7xl px-4"><NavBar admin={user?.role === 'ADMIN'} /></div></div>
       </div>
-      <main className="mx-auto max-w-7xl px-4 py-6"><div key={at.pathname + at.search}><Outlet /></div></main>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6 outline-none"><PageGuard key={at.pathname + at.search}><Outlet /></PageGuard></main>
     </div>
   );
 }
