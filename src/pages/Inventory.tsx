@@ -1,4 +1,3 @@
-
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, call } from '../api/client';
@@ -594,7 +593,7 @@ function Products({ admin }: { admin: boolean }) {
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Category
             </label>
-            <select className={input} value={category} onChange={e => setCategory(e.target.value)}>
+            <select aria-label="Filter by category" className={input} value={category} onChange={e => setCategory(e.target.value)}>
               <option value="">All categories</option>
               {categories.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -604,7 +603,7 @@ function Products({ admin }: { admin: boolean }) {
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Stock status
             </label>
-            <select className={input} value={status} onChange={e => setStatus(e.target.value)}>
+            <select aria-label="Filter by stock status" className={input} value={status} onChange={e => setStatus(e.target.value)}>
               <option value="all">All statuses</option>
               <option value="low">Low stock</option>
               <option value="healthy">In stock</option>
@@ -616,7 +615,7 @@ function Products({ admin }: { admin: boolean }) {
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Sort products
             </label>
-            <select className={input} value={sort} onChange={e => setSort(e.target.value)}>
+            <select aria-label="Sort products" className={input} value={sort} onChange={e => setSort(e.target.value)}>
               <option value="name">Name: A to Z</option>
               <option value="stock-low">Lowest stock first</option>
               <option value="stock-high">Highest stock first</option>
