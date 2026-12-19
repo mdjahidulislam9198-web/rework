@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, call } from '../api/client';
 import { ask } from '../lib/ui';
+import PurchaseHistory from './PurchaseHistory';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import { notWhole } from '../lib/units';
 import PayLines, {
@@ -1430,7 +1431,7 @@ export default function Purchases() {
         </div>
       </header>
 
-      {tab === 'new' ? <NewPurchase /> : <History />}
+      {tab === 'new' ? <NewPurchase /> : <PurchaseHistory />}
     </div>
   );
 }
