@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../api/client';
 import { bdt } from '../lib/money';
@@ -441,7 +440,7 @@ export default function Receivables() {
               <table className="w-full min-w-[750px] text-left text-sm">
                 <thead>
                   <tr>
-                    <th className="w-10"> </th>
+                    <th className="w-10"><span className="sr-only">Expand</span></th>
                     <th>Customer</th>
                     {report.labels.map(label => (
                       <th key={label} className="text-right">
