@@ -1,4 +1,3 @@
-
 import {
   useEffect,
   useMemo,
@@ -59,6 +58,7 @@ type Payment = {
 
 type VendorDetails = {
   vendor: Vendor;
+  returns?: { returnId: string; date: string; total: number; status: string }[];
   openBills: Bill[];
   purchases: Purchase[];
   payments: Payment[];
@@ -474,6 +474,7 @@ function VendorAccount({
         openBills: safeArray<Bill>(result.openBills),
         purchases: safeArray<Purchase>(result.purchases),
         payments: safeArray<Payment>(result.payments),
+        returns: safeArray<{ returnId: string; date: string; total: number; status: string }>(result.returns),
       });
     } catch (error) {
       if (requestId === requestRef.current) {
@@ -1107,6 +1108,8 @@ function VendorAccount({
 
       {/* Vendor statement */}
       <Statement id={id} />
+
+      {!!data.returns?.length && <div><h4 className="font-medium">Returns</h4><ul className="text-sm">{data.returns.slice(0, 8).map((r) => <li key={r.returnId}>{r.date} · {r.returnId} · {bdt(r.total)}{r.status === 'REVERSED' && ' (reversed)'}</li>)}</ul></div>}
 
       {/* Purchase and payment history */}
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
