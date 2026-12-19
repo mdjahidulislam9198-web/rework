@@ -1,4 +1,3 @@
-
 import {
   useEffect,
   useMemo,
@@ -55,6 +54,7 @@ type StatementData = {
 
 type CustomerDetails = {
   customer: Customer;
+  returns?: { returnId: string; date: string; total: number; status: string }[];
   openBills: {
     billId: string;
     invoiceNo: string;
@@ -733,6 +733,8 @@ function Detail({
       )}
 
       <Statement id={id} />
+
+      {!!data.returns?.length && <div><h4 className="font-medium">Returns</h4><ul className="text-sm">{data.returns.slice(0, 8).map((r) => <li key={r.returnId}>{r.date} · {r.returnId} · {bdt(r.total)}{r.status === 'REVERSED' && ' (reversed)'}</li>)}</ul></div>}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <section className={`${panel} overflow-hidden`}>
