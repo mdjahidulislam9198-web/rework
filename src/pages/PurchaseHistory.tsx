@@ -52,7 +52,7 @@ export default function PurchaseHistory() {
       <div className="flex flex-wrap gap-2"><input aria-label="Search bill or vendor" className={box} placeholder="Search bill or vendor" value={search} onChange={e => setSearch(e.target.value)} /><input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Bill</th><th>Date</th><th>Vendor</th><th className="text-right">Total</th><th>Status</th></tr></thead>
-          <tbody>{list.map(s => <tr key={s.purchaseId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.purchaseId)}><td className="p-2">{s.invoiceNo}</td><td>{s.date}</td><td>{s.vendorName}</td><td className="text-right">{bdt(s.total)}</td><td>{status(s)}{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
+          <tbody>{list.map(s => <tr key={s.purchaseId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.purchaseId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.vendorName}</td><td className="text-right">{bdt(s.total)}</td><td>{status(s)}{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
           {!list.length && <p className="p-3 text-slate-500">No purchases found.</p>}</div>
         {d && <div className="space-y-2 rounded-md border border-slate-200 bg-white p-4"><h3 className="text-lg font-semibold">{d.purchase.invoiceNo}</h3><p className="text-sm text-slate-600">{d.purchase.date} · {d.purchase.vendor?.name} · pay by {d.purchase.dueDate}</p>
           <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitCost)}</td><td className="text-right">{bdt(i.lineTotal)}</td></tr>)}</tbody></table>
@@ -62,7 +62,7 @@ export default function PurchaseHistory() {
             <div>{r.date} · {r.returnId} · {bdt(r.total)}{r.status === 'REVERSED' && ' · REVERSED'}</div><div>{r.items.map((i: any) => i.name + ' × ' + qtyFmt(i.qty)).join(', ')}</div>
             <div className="text-slate-500">Off what we owe {bdt(r.credit)} · Refunded by vendor {bdt(r.refund)} · {r.reason}</div>
             {r.status === 'POSTED' && <button className="underline" onClick={() => reverse(r.txnId, 'return', refresh)}>Reverse return</button>}</div>)}</div>}
-          {d.purchase.status === 'POSTED' && <ReturnToVendor key={d.purchase.purchaseId} purchaseId={d.purchase.purchaseId} onDone={refresh} />}
-          {d.purchase.status === 'POSTED' && <button className="text-sm underline" onClick={() => reverse(d.purchase.txnId, 'purchase', () => { setD(null); load(); })}>Reverse this purchase</button>}</div>}</div></div>
+          {d.purchase.status === 'POSTED' && d.purchase.docType !== 'OPENING' && <ReturnToVendor key={d.purchase.purchaseId} purchaseId={d.purchase.purchaseId} onDone={refresh} />}
+          {d.purchase.status === 'POSTED' && d.purchase.docType !== 'OPENING' && <button className="text-sm underline" onClick={() => reverse(d.purchase.txnId, 'purchase', () => { setD(null); load(); })}>Reverse this purchase</button>}</div>}</div></div>
   );
 }
