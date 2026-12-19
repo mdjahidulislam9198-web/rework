@@ -24,3 +24,11 @@ main thead th { background: #E0F2FE; }
 main th, main td { padding: 0.6rem 0.75rem; }
 main tbody tr:hover { background: #F0F9FF; }
 main th.text-right { text-align: right; }
+
+/* ═══ Accessibility: readable small text, visible keyboard focus, respect "reduce motion" ═══ */
+.text-slate-500 { color: #55657d; }
+.text-slate-400 { color: #5b6b82; }
+.text-white .text-slate-400, .text-white .text-slate-500, .bg-white\/5 .text-slate-400, .bg-white\/5 .text-slate-500, .bg-slate-900 .text-slate-400, .bg-slate-950 .text-slate-400 { color: #cbd5e1; }   /* dark panels keep light text */
+.text-sky-600 { color: #0369a1; }
+:focus-visible { outline: 2px solid #0369a1; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
