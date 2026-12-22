@@ -1,0 +1,124 @@
+/**
+ * ═══ Statements.gs: STATEMENTS AND AGING, FOR CUSTOMERS (receivables) AND VENDORS (payables) ═══
+ * One implementation, driven by the PARTY_ table below, so customers and vendors can never behave differently.
+ * STATEMENT: every invoice (debit), payment (credit) and reversal for one customer, with a running balance, an opening
+ *            balance for any date range, and a PDF. It agrees with the Accounts Receivable ledger for that customer.
+ * AGING:     what customers owe, grouped by how overdue each invoice is on a chosen date. As-of dates are honoured: payments
+ *            made after the date are ignored, and a sale reversed after the date still counts. The total is checked against
+ *            the Accounts Receivable account in the ledger.
+ * CUSTOMIZE: bucket edges = the AgingBuckets setting (default 30,60,90 → Not yet due, 1-30, 31-60, 61-90, over 90 days).
+ */
+function daysBetween_(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }   // b minus a, in days
+
+// Original transaction → the date its reversal was posted.
+function reversalDates_() {
+  var jd = {}, out = {};
+  readAll_('Journals').forEach(function (j) { jd[j.TxnID] = String(j.Date); });
+  readAll_('TxnRegistry').forEach(function (r) { if (r.Status === 'REVERSED' && r.ReversedByTxnID) out[r.TxnID] = jd[r.ReversedByTxnID] || ''; });
+  return out;
+}
+
+// What differs between the two kinds of party. Everything else is shared.
+var PARTY_ = {
+  CUSTOMER: { sheet: 'Sales', idCol: 'SaleID', partyCol: 'CustomerID', noCol: 'InvoiceNo', billType: 'SALE', payParty: 'CUSTOMER', partySheet: 'Customers', partyIdCol: 'CustomerID',
+    key: 'customer', idKey: 'customerId', label: 'Customer', doc: 'Invoice', openDoc: 'Opening invoice', initial: 'Payment at sale ', receipt: 'Receipt ', account: '1100', sign: 1 },
+  VENDOR: { sheet: 'Purchases', idCol: 'PurchaseID', partyCol: 'VendorID', noCol: 'SupplierInvoiceNo', billType: 'PURCHASE', payParty: 'VENDOR', partySheet: 'Vendors', partyIdCol: 'VendorID',
+    key: 'vendor', idKey: 'vendorId', label: 'Vendor', doc: 'Bill', openDoc: 'Opening bill', initial: 'Payment at purchase ', receipt: 'Payment ', account: '2100', sign: -1 }
+};
+function billNo_(cfg, r) { return String(r[cfg.noCol] || r[cfg.idCol]); }
+
+// p: {customerId|vendorId, from?, to?}
+function partyStatement_(kind, p) {
+  var cfg = PARTY_[kind], id = String(p[cfg.idKey]), party = findBy_(cfg.partySheet, cfg.partyIdCol, id);
+  if (!party) throw err_('NOT_FOUND', 'No such ' + cfg.label.toLowerCase() + '.');
+  var from = p.from ? validDate_(p.from, 'From') : '', to = p.to ? validDate_(p.to, 'To') : todayDhaka_();
+  var m = statusMap_(), rev = reversalDates_(), ev = [];
+  readAll_(cfg.sheet).forEach(function (r) {
+    if (r[cfg.partyCol] !== id || !isValid_(m, r.TxnID)) return;
+    var t = Number(r.Total), no = billNo_(cfg, r);
+    ev.push({ date: String(r.Date), ord: 0, id: r[cfg.idCol], text: (r.DocType === 'OPENING' ? cfg.openDoc : cfg.doc) + ' ' + no, debit: t, credit: 0 });
+    if (m[r.TxnID] === 'REVERSED') ev.push({ date: rev[r.TxnID] || String(r.Date), ord: 3, id: r[cfg.idCol] + 'R', text: 'Reversal of ' + cfg.doc.toLowerCase() + ' ' + no, debit: 0, credit: t });
+  });
+  readAll_('Payments').forEach(function (r) {
+    if (r.PartyType !== cfg.payParty || r.PartyID !== id || !isValid_(m, r.TxnID)) return;
+    var t = Number(r.TotalAmount), initial = isTrue_(r.IsInitial);
+    ev.push({ date: String(r.Date), ord: 1, id: r.PaymentID, text: initial ? cfg.initial + r.Note : cfg.receipt + r.PaymentID, debit: 0, credit: t });
+    if (m[r.TxnID] === 'REVERSED') ev.push({ date: rev[r.TxnID] || String(r.Date), ord: 2, id: r.PaymentID + 'R', text: 'Reversal of ' + (initial ? 'payment ' + r.Note : cfg.receipt.toLowerCase() + r.PaymentID), debit: t, credit: 0 });
+  });
+  if (true) {                                      // return credit applied to invoices (cash refunds do not change the balance)
+    var mine = {}, applied = {};
+    readAll_('Returns').forEach(function (r) { if (r.PartyID === id && r.Type === (kind === 'CUSTOMER' ? 'SALE' : 'PURCHASE') && isValid_(m, r.TxnID)) mine[r.ReturnID] = r; });
+    readAll_('PaymentAllocations').forEach(function (a) { if (a.SourceType === 'RETURN' && mine[a.SourceID] && a.TxnID === mine[a.SourceID].TxnID) applied[a.SourceID] = Number(a.Amount); });
+    Object.keys(applied).forEach(function (k) {
+      var r = mine[k];
+      ev.push({ date: String(r.Date), ord: 1, id: k, text: 'Return ' + k, debit: 0, credit: applied[k] });
+      if (m[r.TxnID] === 'REVERSED') ev.push({ date: rev[r.TxnID] || String(r.Date), ord: 2, id: k + 'R', text: 'Reversal of return ' + k, debit: applied[k], credit: 0 });
+    });
+  }
+  ev.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+  var opening = 0, bal = 0, rows = [], dr = 0, cr = 0;
+  ev.forEach(function (e) {
+    if (e.date > to) return;
+    bal += e.debit - e.credit;
+    if (from && e.date < from) { opening = bal; return; }
+    rows.push({ date: e.date, text: e.text, debit: e.debit, credit: e.credit, balance: bal }); dr += e.debit; cr += e.credit;
+  });
+  var out = { from: from, to: to, opening: opening, rows: rows, totalDebit: dr, totalCredit: cr, closing: bal, partyLabel: cfg.label };
+  out[cfg.key] = { id: id, name: party.Name, phone: String(party.Phone || ''), address: party.Address };
+  return out;
+}
+function Customers_statement(ctx, p) { return partyStatement_('CUSTOMER', p); }
+function Vendors_statement(ctx, p) { return partyStatement_('VENDOR', p); }
+
+function statementHtml_(d, biz) {
+  var pt = d.customer || d.vendor, label = d.partyLabel || 'Customer';
+  var rows = d.rows.map(function (r) {
+    return '<tr><td>' + esc_(r.date) + '</td><td>' + esc_(r.text) + '</td><td class="r">' + (r.debit ? bdtText_(r.debit) : '') + '</td><td class="r">' + (r.credit ? bdtText_(r.credit) : '') + '</td><td class="r">' + bdtText_(r.balance) + '</td></tr>';
+  }).join('');
+  return '<html><head><meta charset="utf-8"><style>body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111}table{border-collapse:collapse;width:100%}' +
+    'th{background:#eeeeee;text-align:left;padding:6px;border-bottom:2px solid #333}td{padding:6px;border-bottom:1px solid #dddddd}.r{text-align:right}h1{font-size:20px;margin:0}.muted{color:#555}.big{font-size:13px;font-weight:bold}</style></head><body>' +
+    '<h1>' + esc_(biz.name) + '</h1><div class="muted">' + esc_(biz.address) + (biz.phone ? '<br>Phone: ' + esc_(biz.phone) : '') + '</div><br>' +
+    '<div class="big" style="font-size:18px">STATEMENT OF ACCOUNT</div><div class="muted">' + (d.from ? esc_(d.from) : 'Beginning') + ' to ' + esc_(d.to) + '</div><br>' +
+    '<div class="muted">' + esc_(label) + '</div><div class="big">' + esc_(pt.name) + '</div><div>' + esc_(pt.phone) + (pt.address ? '<br>' + esc_(pt.address) : '') + '</div><br>' +
+    '<table><tr><th>Date</th><th>Description</th><th class="r">Charges</th><th class="r">Payments</th><th class="r">Balance</th></tr>' +
+    '<tr><td></td><td><i>Opening balance</i></td><td></td><td></td><td class="r">' + bdtText_(d.opening) + '</td></tr>' + rows + '</table><br>' +
+    '<table><tr><td style="border:none;width:55%"></td><td style="border:none"><table><tr><td>Total charges</td><td class="r">' + bdtText_(d.totalDebit) + '</td></tr><tr><td>Total payments</td><td class="r">' + bdtText_(d.totalCredit) + '</td></tr>' +
+    '<tr><td class="big">Balance due</td><td class="r big">' + bdtText_(d.closing) + '</td></tr></table></td></tr></table></body></html>';
+}
+// PDF on request, returned to the browser. Not stored in Drive (a statement changes every day).
+function partyStatementPdf_(kind, p) {
+  var d = partyStatement_(kind, p), cfg = PARTY_[kind], name = 'Statement-' + d[cfg.key].name.replace(/[^A-Za-z0-9]+/g, '_') + '-' + d.to + '.pdf';
+  var pdf = Utilities.newBlob(statementHtml_(d, { name: getSetting_('BusinessName', ''), address: getSetting_('BusinessAddress', ''), phone: String(getSetting_('BusinessPhone', '')) }), 'text/html', name).getAs('application/pdf').setName(name);
+  return { name: name, mimeType: 'application/pdf', base64: Utilities.base64Encode(pdf.getBytes()) };
+}
+function Customers_statementPdf(ctx, p) { return partyStatementPdf_('CUSTOMER', p); }
+function Vendors_statementPdf(ctx, p) { return partyStatementPdf_('VENDOR', p); }
+
+// p: {asOf?}   Admin only. Receivables for customers, payables for vendors.
+function partyAging_(kind, p) {
+  var cfg = PARTY_[kind], asOf = p.asOf ? validDate_(p.asOf, 'As of') : todayDhaka_();
+  var edges = String(getSetting_('AgingBuckets', '30,60,90')).split(',').map(Number), labels = ['Not yet due'], prev = 0;
+  edges.forEach(function (e) { labels.push((prev + 1) + '-' + e + ' days'); prev = e; }); labels.push('Over ' + prev + ' days');
+  function zeros() { return labels.map(function () { return 0; }); }
+  var m = statusMap_(), rev = reversalDates_(), alloc = {}, names = {}, per = {}, totals = zeros(), grand = 0;
+  readAll_('PaymentAllocations').forEach(function (a) { if (a.BillType === cfg.billType && isValid_(m, a.TxnID) && String(a.Date) <= asOf) alloc[a.BillID] = (alloc[a.BillID] || 0) + Number(a.Amount); });
+  readAll_(cfg.partySheet).forEach(function (c) { names[c[cfg.partyIdCol]] = c; });
+  readAll_(cfg.sheet).forEach(function (r) {
+    if (!isValid_(m, r.TxnID) || String(r.Date) > asOf) return;
+    if (m[r.TxnID] === 'REVERSED' && rev[r.TxnID] && rev[r.TxnID] <= asOf) return;       // already reversed on that date
+    var open = Number(r.Total) - (alloc[r[cfg.idCol]] || 0); if (open <= 0) return;
+    var days = daysBetween_(String(r.DueDate), asOf), b = 0, pid = r[cfg.partyCol];
+    if (days > 0) { b = edges.length + 1; for (var i = 0; i < edges.length; i++) if (days <= edges[i]) { b = i + 1; break; } }
+    var e = per[pid] = per[pid] || { name: names[pid] ? names[pid].Name : pid, phone: names[pid] ? String(names[pid].Phone || '') : '', buckets: zeros(), total: 0, invoices: [] };
+    e[cfg.idKey] = pid; e.buckets[b] += open; e.total += open; totals[b] += open; grand += open;
+    e.invoices.push({ invoiceNo: billNo_(cfg, r), date: String(r.Date), dueDate: String(r.DueDate), open: open, daysPastDue: Math.max(days, 0), bucket: labels[b] });
+  });
+  // Tie-out: the control account in the ledger on the same date (Accounts Receivable or Accounts Payable)
+  var jOk = {}, ledger = 0;
+  readAll_('Journals').forEach(function (j) { if (isValid_(m, j.TxnID) && String(j.Date) <= asOf) jOk[j.JournalID] = 1; });
+  readAll_('JournalLines').forEach(function (l) { if (String(l.AccountCode) === cfg.account && jOk[l.JournalID]) ledger += cfg.sign * ((Number(l.Debit) || 0) - (Number(l.Credit) || 0)); });
+  var rows = Object.keys(per).map(function (k) { return per[k]; }).sort(function (a, b) { return b.total - a.total; });
+  return { asOf: asOf, labels: labels, rows: rows, totals: totals, total: grand, ledgerValue: ledger, matches: ledger === grand };
+}
+function Receivables_aging(ctx, p) { return partyAging_('CUSTOMER', p); }
+function Payables_aging(ctx, p) { return partyAging_('VENDOR', p); }
