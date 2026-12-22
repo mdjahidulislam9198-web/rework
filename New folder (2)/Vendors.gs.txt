@@ -1,0 +1,118 @@
+/**
+ * ═══ Vendors.gs: VENDORS, VENDOR PAYMENTS, PAYABLE REPORT ═══
+ * What we owe a vendor is NEVER typed in: it is the sum of their open purchase bills. Every payment is allocated to specific
+ * bills (oldest first, or chosen), exactly like customer receipts. Admin only (costs and payables are confidential).
+ * CUSTOMIZE: default payment terms = DefaultCreditDaysVendor setting; per vendor in TermsDays.
+ */
+function vendorOutstandingMap_() {
+  var alloc = allocatedByBill_('PURCHASE'), reg = statusMap_(), out = {};
+  readAll_('Purchases').forEach(function (r) { if (reg[r.TxnID] === 'POSTED') out[r.VendorID] = (out[r.VendorID] || 0) + Number(r.Total) - (alloc[r.PurchaseID] || 0); });
+  return out;
+}
+function vendorView_(v, outstanding) {
+  return { vendorId: v.VendorID, name: v.Name, phone: String(v.Phone || ''), address: v.Address, termsDays: Number(v.TermsDays) || 0, notes: v.Notes, isActive: isTrue_(v.IsActive), outstanding: outstanding || 0 };
+}
+// A vendor's unpaid purchase bills, oldest first.
+function openPurchaseBills_(vendorId) {
+  var alloc = allocatedByBill_('PURCHASE'), reg = statusMap_();
+  return readAll_('Purchases').filter(function (r) { return r.VendorID === vendorId && reg[r.TxnID] === 'POSTED'; })
+    .map(function (r) { var total = Number(r.Total); return { billId: r.PurchaseID, invoiceNo: String(r.SupplierInvoiceNo || r.PurchaseID), date: String(r.Date), dueDate: String(r.DueDate), docType: r.DocType, total: total, paid: alloc[r.PurchaseID] || 0, open: total - (alloc[r.PurchaseID] || 0) }; })
+    .filter(function (b) { return b.open > 0; })
+    .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.billId < b.billId ? -1 : 1; });
+}
+
+function Vendors_list(ctx, p) {
+  var s = String(p.search || '').trim().toLowerCase(), out = vendorOutstandingMap_();
+  return readAll_('Vendors').filter(function (v) {
+    if (!isTrue_(v.IsActive) && !p.includeInactive) return false;
+    return !s || String(v.Name).toLowerCase().indexOf(s) >= 0 || String(v.Phone).indexOf(s) >= 0;
+  }).map(function (v) { return vendorView_(v, out[v.VendorID]); }).sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+}
+function Vendors_create(ctx, p) {
+  var data = { Name: cleanText_(p.name, 2, 100, 'Name'), Phone: normPhone_(p.phone), Address: cleanText_(p.address, 0, 200, 'Address'), Notes: cleanText_(p.notes, 0, 200, 'Notes'),
+    TermsDays: wholeNumber_(p.termsDays === undefined ? Number(getSetting_('DefaultCreditDaysVendor', 30)) : p.termsDays, 'Payment terms (days)', true) };
+  if (data.TermsDays > 365) throw err_('BAD_INPUT', 'Payment terms: 0 to 365 days.');
+  return withLock_(function () {
+    var id = nextId_('VND'); append_('Vendors', Object.assign({ VendorID: id, IsActive: true }, data));
+    audit_(ctx.user.Username, 'VENDOR_CREATED', 'Vendor', id, data.Name);
+    return vendorView_(findBy_('Vendors', 'VendorID', id), 0);
+  });
+}
+function Vendors_update(ctx, p) {
+  return withLock_(function () {
+    var id = String(p.vendorId), row = findRow_('Vendors', 'VendorID', id); if (!row) throw err_('NOT_FOUND', 'No such vendor.');
+    var patch = {};
+    if ('name' in p) patch.Name = cleanText_(p.name, 2, 100, 'Name');
+    if ('phone' in p) patch.Phone = normPhone_(p.phone);
+    if ('address' in p) patch.Address = cleanText_(p.address, 0, 200, 'Address');
+    if ('notes' in p) patch.Notes = cleanText_(p.notes, 0, 200, 'Notes');
+    if ('termsDays' in p) { patch.TermsDays = wholeNumber_(p.termsDays, 'Payment terms (days)', true); if (patch.TermsDays > 365) throw err_('BAD_INPUT', 'Payment terms: 0 to 365 days.'); }
+    if (Object.keys(patch).length) { update_('Vendors', row, patch); audit_(ctx.user.Username, 'VENDOR_UPDATED', 'Vendor', id, Object.keys(patch).join(',')); }
+    return vendorView_(readRow_('Vendors', row), vendorOutstandingMap_()[id]);
+  });
+}
+// A vendor we still owe money cannot be disabled.
+function Vendors_setActive(ctx, p) {
+  return withLock_(function () {
+    var id = String(p.vendorId), row = findRow_('Vendors', 'VendorID', id); if (!row) throw err_('NOT_FOUND', 'No such vendor.');
+    var owes = vendorOutstandingMap_()[id] || 0;
+    if (p.isActive !== true && owes > 0) throw err_('HAS_BALANCE', 'We still owe this vendor ৳' + money2_(owes) + '.');
+    update_('Vendors', row, { IsActive: p.isActive === true }); audit_(ctx.user.Username, p.isActive === true ? 'VENDOR_ENABLED' : 'VENDOR_DISABLED', 'Vendor', id, '');
+    return vendorView_(readRow_('Vendors', row), owes);
+  });
+}
+// Profile + open bills + recent purchases + recent payments. (Full statement: getVendorStatement.)
+function Vendors_get(ctx, p) {
+  var id = String(p.vendorId), row = findRow_('Vendors', 'VendorID', id); if (!row) throw err_('NOT_FOUND', 'No such vendor.');
+  var bills = openPurchaseBills_(id), alloc = allocatedByBill_('PURCHASE'), reg = statusMap_();
+  var purchases = readAll_('Purchases').filter(function (r) { return r.VendorID === id && reg[r.TxnID] === 'POSTED'; }).slice(-50).reverse().map(function (r) {
+    return { purchaseId: r.PurchaseID, txnId: r.TxnID, invoiceNo: String(r.SupplierInvoiceNo || r.PurchaseID), date: String(r.Date), dueDate: String(r.DueDate), total: Number(r.Total), paid: alloc[r.PurchaseID] || 0, due: Number(r.Total) - (alloc[r.PurchaseID] || 0) };
+  });
+  var pays = readAll_('Payments').filter(function (r) { return r.PartyType === 'VENDOR' && r.PartyID === id && reg[r.TxnID] === 'POSTED'; }).slice(-50).reverse().map(function (r) {
+    return { paymentId: r.PaymentID, txnId: r.TxnID, date: String(r.Date), total: Number(r.TotalAmount), initial: isTrue_(r.IsInitial), mode: r.AllocMode };
+  });
+  return { vendor: vendorView_(readRow_('Vendors', row), bills.reduce(function (s, b) { return s + b.open; }, 0)), openBills: bills, purchases: purchases, payments: pays, returns: partyReturns_('PURCHASE', id) };
+}
+
+// ═══ SECTION: Paying a vendor ═══
+// p: {vendorId, date?, lines:[{method, amount, reference}], mode:'AUTO'|'MANUAL', allocations?:[{billId, amount}], note?}
+// Posts: Dr Accounts Payable (party = vendor) / Cr each payment account.
+function Vendors_pay(ctx, p, req) {
+  var mode = p.mode === 'MANUAL' ? 'MANUAL' : 'AUTO', vid = String(p.vendorId || '');
+  return postTxn_({ type: 'VENDOR_PAYMENT', requestKey: req.requestKey, user: ctx.user.Username, build: function () {
+    var v = findBy_('Vendors', 'VendorID', vid);
+    if (!v || !isTrue_(v.IsActive)) throw err_('NOT_FOUND', 'Unknown or inactive vendor.');
+    var pay = normalizePayLines_(p.lines, methodMap_());
+    if (pay.total <= 0) throw err_('BAD_INPUT', 'Enter the amount paid.');
+    var date = p.date || todayDhaka_();
+    var bills = openPurchaseBills_(vid).filter(function (b) { return b.date <= date; });
+    var due = bills.reduce(function (s, b) { return s + b.open; }, 0);
+    if (pay.total > due) throw err_('OVERPAYMENT', 'Payment ৳' + money2_(pay.total) + ' is more than we owe this vendor (৳' + money2_(due) + ').');
+    var allocs = mode === 'AUTO' ? autoAllocate_(bills, pay.total) : manualAllocate_(bills, p.allocations, pay.total, 'vendor');
+    var payId = nextId_('PAY');
+    var rows = payRows_({ payId: payId, date: date, direction: 'OUT', partyType: 'VENDOR', partyId: vid, total: pay.total, mode: mode, isInitial: false,
+      note: cleanText_(p.note, 0, 200, 'Note'), user: ctx.user.Username, lines: pay.lines,
+      allocs: allocs.map(function (a) { return { billType: 'PURCHASE', billId: a.billId, amount: a.amount }; }) });
+    return { date: date, description: 'Payment ' + payId + ' to ' + v.Name, sourceType: 'VENDOR_PAYMENT', sourceId: payId,
+      lines: [{ account: '2100', debit: pay.total, partyType: 'VENDOR', partyId: vid, memo: payId }].concat(accountLines_(pay.lines, 'credit')),
+      rows: rows, result: { paymentId: payId, vendorId: vid, total: pay.total, allocations: allocs } };
+  } });
+}
+
+// ═══ SECTION: Vendor payable report ═══
+// Per vendor: total purchased, total paid, outstanding. Computed from purchase BILLS and the payments allocated to them.
+// p: {from?, to?, vendorId?}. Purchases dated in the range; payments counted up to the end date.
+function Vendors_payables(ctx, p) {
+  var from = p.from ? validDate_(p.from, 'From') : '', to = p.to ? validDate_(p.to, 'To') : '', reg = statusMap_(), alloc = {}, names = {}, per = {}, back = purchaseReturnTotals_(reg);
+  readAll_('PaymentAllocations').forEach(function (a) { if (a.BillType === 'PURCHASE' && isValid_(reg, a.TxnID) && a.SourceType !== 'RETURN' && (!to || String(a.Date) <= to)) alloc[a.BillID] = (alloc[a.BillID] || 0) + Number(a.Amount); });
+  readAll_('Vendors').forEach(function (v) { names[v.VendorID] = v.Name; });
+  readAll_('Purchases').forEach(function (r) {
+    if (reg[r.TxnID] !== 'POSTED' || (from && String(r.Date) < from) || (to && String(r.Date) > to) || (p.vendorId && r.VendorID !== p.vendorId)) return;
+    var e = per[r.VendorID] = per[r.VendorID] || { vendorId: r.VendorID, name: names[r.VendorID] || r.VendorID, totalPurchases: 0, totalPaid: 0, outstanding: 0 };
+    var rt = back[r.PurchaseID] || { total: 0, credit: 0 };          // purchases are shown net of returns; paid is net of refunds received
+    e.totalPurchases += Number(r.Total) - rt.total; e.totalPaid += (alloc[r.PurchaseID] || 0) - (rt.total - rt.credit);
+  });
+  var rows = Object.keys(per).map(function (k) { per[k].outstanding = per[k].totalPurchases - per[k].totalPaid; return per[k]; }).sort(function (a, b) { return b.outstanding - a.outstanding; });
+  var tot = rows.reduce(function (t, r) { t.totalPurchases += r.totalPurchases; t.totalPaid += r.totalPaid; t.outstanding += r.outstanding; return t; }, { totalPurchases: 0, totalPaid: 0, outstanding: 0 });
+  return { from: from, to: to, rows: rows, totals: tot };
+}

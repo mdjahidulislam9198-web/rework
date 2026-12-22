@@ -1,0 +1,125 @@
+/**
+ * ═══ Code.gs: API ROUTER ═══
+ * WHAT:      The single entry point. Every request passes through dispatch_(), which:
+ *            1) checks the API version, 2) checks the session token, 3) checks the user's role
+ *            for that action, 4) runs the action, 5) ALWAYS returns JSON (never an HTML error page).
+ * CUSTOMIZE: To add a feature, add one line to actions_(): its name, who may call it, and its function.
+ *            roles: null = anyone logged in; ['ADMIN'] = admins only; pub:true = no login needed.
+ */
+// Built on demand (not at load time): Apps Script loads files in editor order, so referencing functions
+// from files that load later would crash at startup.
+function actions_() { return {
+  // Public (no login)
+  ping:            { pub: true, fn: function () { return { apiVersion: API_VERSION, time: nowIso_() }; } },
+  getLoginParams:  { pub: true, fn: Auth_getLoginParams },
+  login:           { pub: true, fn: Auth_login },
+  activateAccount: { pub: true, fn: Auth_activateAccount },
+  // Any logged-in user
+  logout:          { roles: null, fn: Auth_logout },
+  me:              { roles: null, fn: Auth_me },
+  changePassword:  { roles: null, fn: Auth_changePassword },
+  getSettings:     { roles: null, fn: Settings_get },
+  // Admin only
+  listUsers:       { roles: ['ADMIN'], fn: Auth_listUsers },
+  createUser:      { roles: ['ADMIN'], fn: Auth_createUser },
+  resetSetupCode:  { roles: ['ADMIN'], fn: Auth_resetSetupCode },
+  setUserActive:   { roles: ['ADMIN'], fn: Auth_setUserActive },
+  updateSettings:  { roles: ['ADMIN'], fn: Settings_update },
+  runReconcile:    { roles: ['ADMIN'], fn: function () { return reconcile_(); } },
+  // Inventory (Phase 2b)
+  listProducts:     { roles: null,      fn: Inventory_list },
+  getProductHistory:{ roles: null,      fn: Inventory_history },
+  createProduct:    { roles: ['ADMIN'], fn: Inventory_create },
+  updateProduct:    { roles: ['ADMIN'], fn: Inventory_update },
+  setProductActive: { roles: ['ADMIN'], fn: Inventory_setActive },
+  adjustStock:      { roles: ['ADMIN'], fn: Inventory_adjust },
+  inventoryValuation: { roles: ['ADMIN'], fn: Inventory_valuation },
+  // Customers and sales (Phase 3a). Staff can sell, add customers and take payments.
+  listCustomers:    { roles: null,      fn: Customers_list },
+  getCustomer:      { roles: null,      fn: Customers_get },
+  customerOpenBills:{ roles: null,      fn: Customers_openBills },
+  createCustomer:   { roles: null,      fn: Customers_create },
+  updateCustomer:   { roles: null,      fn: Customers_update },
+  setCustomerActive:{ roles: ['ADMIN'], fn: Customers_setActive },
+  createSale:       { roles: null,      fn: Sales_create },
+  quoteSale:        { roles: null,      fn: Sales_quote },
+  listPaymentMethods:{ roles: null,     fn: Payments_methods },
+  listSales:        { roles: null,      fn: Sales_list },
+  getSale:          { roles: null,      fn: Sales_get },
+  receivePayment:   { roles: null,      fn: Payments_receive },
+  reverseDocument:  { roles: ['ADMIN'], fn: Doc_reverse },
+  getInvoice:       { roles: null,      fn: Invoice_get },
+  getStatement:     { roles: null,      fn: Customers_statement },
+  getStatementPdf:  { roles: null,      fn: Customers_statementPdf },
+  receivablesAging: { roles: ['ADMIN'], fn: Receivables_aging },
+  // Vendors and purchases (Phase 4): Admin only
+  listVendors:      { roles: ['ADMIN'], fn: Vendors_list },
+  getVendor:        { roles: ['ADMIN'], fn: Vendors_get },
+  createVendor:     { roles: ['ADMIN'], fn: Vendors_create },
+  updateVendor:     { roles: ['ADMIN'], fn: Vendors_update },
+  setVendorActive:  { roles: ['ADMIN'], fn: Vendors_setActive },
+  payVendor:        { roles: ['ADMIN'], fn: Vendors_pay },
+  vendorPayables:   { roles: ['ADMIN'], fn: Vendors_payables },
+  getVendorStatement:    { roles: ['ADMIN'], fn: Vendors_statement },
+  getVendorStatementPdf: { roles: ['ADMIN'], fn: Vendors_statementPdf },
+  payablesAging:    { roles: ['ADMIN'], fn: Payables_aging },
+  quotePurchase:    { roles: ['ADMIN'], fn: Purchases_quote },
+  createPurchase:   { roles: ['ADMIN'], fn: Purchases_create },
+  listPurchases:    { roles: ['ADMIN'], fn: Purchases_list },
+  getPurchase:      { roles: ['ADMIN'], fn: Purchases_get },
+  // Accounting and expenses (Phase 5a): Admin only
+  trialBalance: { roles: ['ADMIN'], fn: Report_trialBalance },
+  profitLoss: { roles: ['ADMIN'], fn: Report_profitLoss },
+  balanceSheet: { roles: ['ADMIN'], fn: Report_balanceSheet },
+  generalLedger: { roles: ['ADMIN'], fn: Report_ledger },
+  listJournals: { roles: ['ADMIN'], fn: Report_journals },
+  listAccounts: { roles: ['ADMIN'], fn: Accounts_list },
+  createAccount: { roles: ['ADMIN'], fn: Accounts_create },
+  updateAccount: { roles: ['ADMIN'], fn: Accounts_update },
+  listExpenseCategories: { roles: ['ADMIN'], fn: ExpenseCategories_list },
+  createExpenseCategory: { roles: ['ADMIN'], fn: ExpenseCategories_create },
+  createExpense: { roles: ['ADMIN'], fn: Expenses_create },
+  listExpenses: { roles: ['ADMIN'], fn: Expenses_list },
+  openingStatus: { roles: ['ADMIN'], fn: Opening_status },
+  previewOpening: { roles: ['ADMIN'], fn: Opening_preview },
+  postOpening: { roles: ['ADMIN'], fn: Opening_post },
+  returnableSale: { roles: ['ADMIN'], fn: Returns_returnable },
+  createSalesReturn: { roles: ['ADMIN'], fn: Returns_create },
+  getCreditNote: { roles: ['ADMIN'], fn: CreditNote_get },
+  returnablePurchase: { roles: ['ADMIN'], fn: PurchaseReturns_returnable },
+  createPurchaseReturn: { roles: ['ADMIN'], fn: PurchaseReturns_create }
+  // Later phases add: products, sales, purchases, payments, expenses, reports…
+}; }
+
+// ═══ SECTION: Dispatcher (also called directly by the self-test) ═══
+function dispatch_(req) {
+  try {
+    var all = actions_(), name = req && req.action;
+    var def = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null;
+    if (!def) throw err_('UNKNOWN_ACTION', 'Unknown action: ' + name + '. The backend needs the latest Code file and a new deployment.');
+    if (String(req.apiVersion || '').split('.')[0] !== API_VERSION.split('.')[0])
+      throw err_('VERSION_MISMATCH', 'App is out of date. Please refresh the page.');
+    var ctx = null;
+    if (!def.pub) {
+      ctx = requireSession_(req.token);                                   // 1. who is this?
+      if (def.roles && def.roles.indexOf(ctx.user.Role) < 0)              // 2. may they do this?
+        throw err_('FORBIDDEN', 'You do not have permission for this action.');
+    }
+    return { ok: true, data: def.fn(ctx, req.payload || {}, req) };
+  } catch (e) {
+    if (!e.code) console.error(e && e.stack || e);                        // unexpected: log, do not leak details
+    return { ok: false, code: e.code || 'SERVER_ERROR', message: e.code ? e.message : 'Unexpected server error.' };
+  }
+}
+
+// ═══ SECTION: Web entry points ═══
+// Body arrives as text/plain (avoids the CORS preflight); we parse the JSON ourselves.
+function doPost(e) {
+  var res;
+  try { res = dispatch_(JSON.parse(e.postData.contents)); }
+  catch (err) { res = { ok: false, code: 'BAD_REQUEST', message: 'Malformed request.' }; }
+  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
+}
+function doGet() {   // browser sanity check only; reveals nothing
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, service: 'store-api' })).setMimeType(ContentService.MimeType.JSON);
+}

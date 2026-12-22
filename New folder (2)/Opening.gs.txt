@@ -1,0 +1,97 @@
+/**
+ * ═══ Opening.gs: OPENING BALANCES (Admin) ═══
+ * What the business had and owed at the start of the cutover date: cash/bank and other accounts, stock, customer dues,
+ * vendor dues (optional). Posted once, as ONE transaction, against 3900 Opening Balance Equity, which is then cleared
+ * to 3100 Capital. No sales, purchases, expense, VAT or COGS accounts are touched.
+ * p: {date, accounts:[{code, amount}], stock:[{productId, qty, value}],
+ *     customers:[{customerId, invoiceNo, date, dueDate, amount}], vendors:[{vendorId, invoiceNo, date, dueDate, amount}]}
+ */
+function openingTxn_() { return readAll_('TxnRegistry').filter(function (r) { return r.Type === 'OPENING' && r.Status === 'POSTED'; })[0] || null; }
+
+// Validates everything and returns the journal totals. Writes nothing.
+function openingCheck_(p) {
+  if (openingTxn_()) throw err_('DUPLICATE', 'Opening balances are already posted. Reverse them first to re-enter.');
+  var date = validDate_(p.date, 'Opening date');
+  if (date > todayDhaka_()) throw err_('BAD_DATE', 'Opening date cannot be in the future.');
+  var m = statusMap_(), accts = accountMap_(), seen = {}, lines = [], used = {};
+  if (readAll_('Journals').some(function (j) { return isValid_(m, j.TxnID) && dateStr_(j.Date) < date; }))
+    throw err_('BAD_DATE', 'There are transactions before ' + date + '. Choose an opening date on or before the first one.');
+  function once(k, label) { if (seen[k]) throw err_('DUPLICATE', label + ' is entered twice.'); seen[k] = 1; }
+  function money(n, label) { checkMoney_(n); if (n <= 0) throw err_('BAD_INPUT', label + ': amount must be above zero.'); return n; }
+  function post(account, amount, debit, extra) {
+    lines.push(Object.assign({ account: account, debit: debit ? amount : 0, credit: debit ? 0 : amount }, extra || {}));
+    lines.push({ account: '3900', debit: debit ? 0 : amount, credit: debit ? amount : 0 });
+  }
+  (p.accounts || []).forEach(function (x) {
+    var code = String(x.code), a = accts[code];
+    if (!a || !isTrue_(a.IsActive) || ['ASSET', 'LIABILITY', 'EQUITY'].indexOf(a.Type) < 0 || ['1100', '1200', '2100', '3900'].indexOf(code) >= 0)
+      throw err_('BAD_ACCOUNT', 'Account ' + code + ' cannot take a typed opening balance.');
+    once('a' + code, a.Name); post(code, money(x.amount, a.Name), a.NormalSide === 'DR');
+  });
+  readAll_('StockMovements').forEach(function (v) { if (isValid_(m, v.TxnID)) used[v.ProductID] = 1; });
+  (p.stock || []).forEach(function (x) {
+    var pr = findBy_('Products', 'ProductID', String(x.productId));
+    if (!pr || !isTrue_(pr.IsActive)) throw err_('NOT_FOUND', 'Unknown or disabled product.');
+    once('p' + pr.ProductID, pr.Name);
+    if (used[pr.ProductID]) throw err_('HAS_HISTORY', pr.Name + ' already has stock entries.');
+    checkQty_(x.qty); post('1200', money(x.value, pr.Name), true);
+  });
+  function dues(list, kind) {
+    var cust = kind === 'CUSTOMER', taken = {};
+    readAll_(cust ? 'Sales' : 'Purchases').forEach(function (r) { if (m[r.TxnID] === 'POSTED') taken[cust ? String(r.InvoiceNo).toLowerCase() : r.VendorID + '|' + String(r.SupplierInvoiceNo).toLowerCase()] = 1; });
+    (list || []).forEach(function (x) {
+      var id = String(cust ? x.customerId : x.vendorId), party = findBy_(cust ? 'Customers' : 'Vendors', cust ? 'CustomerID' : 'VendorID', id);
+      if (!party || !isTrue_(party.IsActive) || id === WALK_IN) throw err_('NOT_FOUND', 'Choose a named, active ' + kind.toLowerCase() + '.');
+      var no = cleanText_(x.invoiceNo, 1, 60, 'Invoice number'), k = (cust ? '' : id + '|') + no.toLowerCase();
+      if (taken[k]) throw err_('DUPLICATE', 'Invoice ' + no + ' already exists.'); once(kind + k, 'Invoice ' + no);
+      if (validDate_(x.date, 'Invoice date') > date || validDate_(x.dueDate, 'Due date') < x.date) throw err_('BAD_DATE', 'Invoice ' + no + ': dated after the opening date, or due before it was issued.');
+      post(cust ? '1100' : '2100', money(x.amount, 'Invoice ' + no), cust, { partyType: kind, partyId: id, memo: no });
+    });
+  }
+  dues(p.customers, 'CUSTOMER'); dues(p.vendors, 'VENDOR');
+  if (!lines.length) throw err_('BAD_INPUT', 'Enter at least one opening balance.');
+  var capital = lines.reduce(function (s, l) { return l.account === '3900' ? s + l.credit - l.debit : s; }, 0);
+  if (capital) lines.push({ account: '3900', debit: Math.max(capital, 0), credit: Math.max(-capital, 0) }, { account: '3100', debit: Math.max(-capital, 0), credit: Math.max(capital, 0) });
+  return { date: date, lines: lines, capital: capital };
+}
+function openingAccount_() {
+  withLock_(function () {
+    var a = accountMap_()['3900'];
+    if (!a) append_('Accounts', { Code: '3900', Name: 'Opening Balance Equity', Type: 'EQUITY', NormalSide: 'CR', IsSystem: true, IsActive: true });
+    else if (a.Name !== 'Opening Balance Equity') throw err_('BAD_ACCOUNT', 'Account code 3900 is already used.');
+  });
+}
+function Opening_status() { var t = openingTxn_(); return { posted: !!t, txnId: t ? t.TxnID : '', date: String(getSetting_('OpeningDate', '')) }; }
+function Opening_preview(ctx, p) { openingAccount_(); var c = openingCheck_(p); return { date: c.date, capital: c.capital }; }
+function openingSetDate_(date) {
+  withLock_(function () { var row = findRow_('Settings', 'Key', 'OpeningDate'); if (row) update_('Settings', row, { Value: date }); else append_('Settings', { Key: 'OpeningDate', Value: date }); });
+}
+function Opening_post(ctx, p) {
+  openingAccount_();
+  var tries = readAll_('TxnRegistry').filter(function (r) { return r.Type === 'OPENING' && r.Status === 'REVERSED'; }).length;
+  var result = postTxn_({ type: 'OPENING', requestKey: 'opening-balances-' + tries, user: ctx.user.Username, build: function (st) {
+    var c = openingCheck_(p), rows = { Sales: [], Purchases: [] }, bills = [], who = { CreatedBy: ctx.user.Username, CreatedAt: nowIso_() };
+    (p.stock || []).forEach(function (x) { st.stockIn(String(x.productId), x.qty, x.value, 'OPENING', 'OPENING'); });
+    (p.customers || []).forEach(function (x) {
+      var id = nextId_('SAL'); bills.push({ type: 'SALE', id: id });
+      rows.Sales.push(Object.assign({ SaleID: id, DocType: 'OPENING', InvoiceNo: String(x.invoiceNo).trim(), Date: x.date, DueDate: x.dueDate, CustomerID: x.customerId, NetTotal: x.amount, VatTotal: 0, Discount: 0, Total: x.amount, Paid: 0, Due: x.amount, PayStatus: 'UNPAID', COGSTotal: 0 }, who));
+    });
+    (p.vendors || []).forEach(function (x) {
+      var id = nextId_('PUR'); bills.push({ type: 'PURCHASE', id: id });
+      rows.Purchases.push(Object.assign({ PurchaseID: id, DocType: 'OPENING', Date: x.date, DueDate: x.dueDate, VendorID: x.vendorId, SupplierInvoiceNo: String(x.invoiceNo).trim(), NetTotal: x.amount, VatTotal: 0, Total: x.amount, Paid: 0, Due: x.amount, PayStatus: 'UNPAID' }, who));
+    });
+    return { date: c.date, description: 'Opening balances as of ' + c.date, sourceType: 'OPENING', sourceId: 'OPENING-' + tries, lines: c.lines, rows: rows, createdBills: bills, result: { date: c.date, capital: c.capital } };
+  } });
+  openingSetDate_(result.date);          // from now on the engine refuses anything dated earlier
+  return result;
+}
+// Opening entries can only be reversed as a whole, and only while nothing is still applied against them.
+// A receipt or payment that was itself reversed no longer counts: like Doc_reverse, this adds up the allocations that are still in
+// force, so a reversal's offsetting rows cancel out instead of being mistaken for money that is still applied.
+function openingCheckReverse_(reg, p) {
+  if (p.wholeOpening !== true) throw err_('CANNOT_REVERSE', 'This is an opening balance. It cannot be reversed from here.');
+  var m = statusMap_(), ids = {}, applied = 0;
+  ['Sales', 'Purchases'].forEach(function (s) { findAllRows_(s, 'TxnID', reg.TxnID).forEach(function (r) { var o = readRow_(s, r); ids[o.SaleID || o.PurchaseID] = 1; }); });
+  readAll_('PaymentAllocations').forEach(function (a) { if (ids[a.BillID] && a.TxnID !== reg.TxnID && isValid_(m, a.TxnID)) applied += Number(a.Amount) || 0; });
+  if (applied > 0) throw err_('CANNOT_REVERSE', 'Payments of ৳' + money2_(applied) + ' are still applied to opening invoices. Reverse those first.');
+}

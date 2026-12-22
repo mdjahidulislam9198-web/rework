@@ -1,0 +1,82 @@
+/**
+ * ═══ StatementTests.gs: PHASE 3d TEST SUITE (statements and receivable aging) ═══
+ * RUN: spreadsheet menu → Store Setup → Run Phase 3d statement tests. TEST database only.
+ * Each test creates its own customers, so older data cannot disturb the results.
+ */
+function runStatementTests() {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: statement tests run only on a TEST database.'); return; }
+  KEEP_CACHE_ = true; cleanTestDebris_();
+  var results = [], tag = String(Date.now()).slice(-6), n = 0, A = { user: { Role: 'ADMIN', Username: 'zt' } };
+  function t(name, fn) { try { var r = fn(); results.push((r === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { results.push('FAIL  ' + name + ' → ' + (e.code ? e.code + ': ' : '') + e.message); } }
+  function key() { return 'sx' + tag + '-' + (++n); }
+  function eq(a, b, w) { if (a !== b) throw new Error((w || 'value') + ': expected ' + b + ', got ' + a); return true; }
+  function ago(d) { return addDays_(todayDhaka_(), -d); }
+  function mkProd(price) { return Inventory_create(A, { sku: 'sx' + tag + (++n), name: 'Stmt item ' + n, unit: 'pcs', sellingPrice: price, purchasePrice: 100 }).productId; }
+  function stock(pid) { var k = key(); postTxn_({ type: 'TEST_PURCHASE', requestKey: k, user: 't', build: function (st) { st.stockIn(pid, 100000, 100000, 'PURCHASE', k); return { date: todayDhaka_(), description: 'x', sourceType: 'TEST_PURCHASE', sourceId: k, lines: [{ account: '1200', debit: 100000 }, { account: '2100', credit: 100000 }] }; } }); return pid; }
+  function cust(name) { return Customers_create(A, { name: name || ('Stmt Cust ' + (++n) + ' ' + tag), phone: '01712345678', creditDays: 30 }).customerId; }
+  // One unit sold at `amount`, optionally dated in the past, with an explicit due date, optionally part-paid.
+  function bill(c, amount, daysAgo, dueInDays, paid) {
+    var date = ago(daysAgo), body = { customerId: c, date: date, dueDate: addDays_(date, dueInDays), items: [{ productId: stock(mkProd(amount)), qty: 1000 }], payments: paid ? [{ method: 'CASH', amount: paid }] : [] };
+    return Sales_create(A, body, { requestKey: key() });
+  }
+  function receive(c, amount) { return Payments_receive(A, { customerId: c, lines: [{ method: 'CASH', amount: amount }] }, { requestKey: key() }); }
+  function ageRow(c, asOf) { return Receivables_aging(A, { asOf: asOf }).rows.filter(function (r) { return r.customerId === c; })[0]; }
+
+  t('A1 Statement: invoice, payment at sale, receipt; running balance; closing = amount owed', function () {
+    var c = cust(); bill(c, 300000, 0, 10, 100000); receive(c, 50000); var s = Customers_statement(A, { customerId: c });
+    eq(s.rows.length, 3, 'rows'); eq(s.rows[0].debit, 300000, 'invoice'); eq(s.rows[1].credit, 100000, 'payment at sale'); eq(s.rows[2].credit, 50000, 'receipt');
+    eq(s.rows[2].balance, 150000, 'running balance'); eq(s.closing, 150000, 'closing'); eq(s.totalDebit, 300000, 'charges'); eq(s.totalCredit, 150000, 'payments');
+    return eq(Customers_get(A, { customerId: c }).customer.outstanding, s.closing, 'matches the customer page');
+  });
+  t('A2 Date range: opening balance carries earlier activity', function () {
+    var c = cust(); bill(c, 200000, 10, 30, 0); bill(c, 100000, 0, 30, 0); var s = Customers_statement(A, { customerId: c, from: ago(5) });
+    eq(s.opening, 200000, 'opening'); eq(s.rows.length, 1, 'rows in range'); eq(s.closing, 300000, 'closing');
+    return eq(Customers_statement(A, { customerId: c, to: ago(8) }).closing, 200000, 'balance as of an earlier date');
+  });
+  t('A3 Reversals show on the statement and the balance returns to zero', function () {
+    var c = cust(), b = bill(c, 150000, 0, 10, 50000); Doc_reverse(A, { txnId: b.txnId, reason: 'Wrong customer entered' }, { requestKey: key() });
+    var s = Customers_statement(A, { customerId: c }), texts = s.rows.map(function (r) { return r.text; }).join(' | ');
+    if (texts.indexOf('Reversal of invoice') < 0 || texts.indexOf('Reversal of payment') < 0) throw new Error('reversal lines missing: ' + texts);
+    eq(s.rows.length, 4, 'rows'); return eq(s.closing, 0, 'closing');
+  });
+  t('A4 Aging buckets: not due 4,000 / 1-30 days 3,000 / 31-60 days 2,000', function () {
+    var c = cust(); bill(c, 300000, 40, 30, 0); bill(c, 200000, 60, 15, 0); bill(c, 400000, 0, 10, 0);
+    var r = ageRow(c, ago(0)), lab = Receivables_aging(A, {}).labels;
+    eq(lab.join('|'), 'Not yet due|1-30 days|31-60 days|61-90 days|Over 90 days', 'labels');
+    eq(r.buckets[0], 400000, 'not yet due'); eq(r.buckets[1], 300000, '1-30'); eq(r.buckets[2], 200000, '31-60'); eq(r.buckets[3] + r.buckets[4], 0, 'older'); eq(r.total, 900000, 'total');
+    eq(r.invoices.length, 3, 'invoices listed'); return eq(r.invoices.filter(function (i) { return i.bucket === '31-60 days'; })[0].daysPastDue, 45, 'days past due');
+  });
+  t('A5 Aging as of an earlier date: a later sale is excluded, a later payment is ignored', function () {
+    var c = cust(), a = bill(c, 300000, 40, 30, 0); bill(c, 400000, 0, 10, 0); receive(c, 100000);
+    var now = ageRow(c, ago(0)), then = ageRow(c, ago(20));
+    eq(now.total, 600000, 'today: 300k+400k-100k'); eq(then.total, 300000, 'then: only the older invoice, before the payment');
+    return eq(then.buckets[0], 300000, 'was not yet due 20 days ago (due 10 days ago)') && eq(a.due, 300000, 'invoice amount');
+  });
+  t('A6 A reversed sale is excluded after its reversal date but counted before it', function () {
+    var c = cust(), b = bill(c, 250000, 5, 20, 0); Doc_reverse(A, { txnId: b.txnId, reason: 'Entered by mistake' }, { requestKey: key() });
+    eq(ageRow(c, ago(0)), undefined, 'gone today'); return eq(ageRow(c, ago(1)).total, 250000, 'still owed yesterday');
+  });
+  t('A7 Paid-up customers and walk-in do not appear; totals add up across customers', function () {
+    var c = cust(); bill(c, 100000, 0, 10, 100000); var rep = Receivables_aging(A, {});
+    eq(rep.rows.filter(function (r) { return r.customerId === c || r.customerId === WALK_IN; }).length, 0, 'no paid-up rows');
+    var sum = rep.rows.reduce(function (s, r) { return s + r.total; }, 0); return eq(sum, rep.total, 'rows add up to total');
+  });
+  t('A8 Statement PDF is produced; names are escaped in the layout', function () {
+    var c = cust('<script>x</script> Traders'); bill(c, 100000, 0, 10, 0); var d = Customers_statement(A, { customerId: c });
+    var html = statementHtml_(d, { name: 'Test Shop', address: 'Road 1', phone: '017' });
+    if (html.indexOf('&lt;script&gt;') < 0 || html.indexOf('<script>') >= 0) throw new Error('name not escaped');
+    return eq(Customers_statementPdf(A, { customerId: c }).base64.indexOf('JVBER'), 0, 'PDF');
+  });
+  t('A9 Permissions: Staff can read a statement, only Admin can read aging', function () {
+    var name = 'zt_st' + tag, code = withLock_(function () { return createUser_(name, 'Test ' + name, 'STAFF', 'st'); });
+    dispatch_({ action: 'activateAccount', payload: { username: name, setupCode: code.setupCode, key: FK1, salt: SALT, iterations: MIN_ITERATIONS }, apiVersion: API_VERSION });
+    var tok = dispatch_({ action: 'login', payload: { username: name, key: FK1 }, apiVersion: API_VERSION }).data.token, c = cust();
+    function call(a, pl) { return dispatch_({ action: a, payload: pl, token: tok, requestKey: key(), apiVersion: API_VERSION }); }
+    eq(call('getStatement', { customerId: c }).ok, true, 'statement'); eq(call('getStatementPdf', { customerId: c }).ok, true, 'pdf'); return eq(call('receivablesAging', {}).code, 'FORBIDDEN', 'aging');
+  });
+
+  KEEP_CACHE_ = false;
+  var failed = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  ui.alert('Statement tests: ' + (results.length - failed) + ' passed, ' + failed + ' failed\n\n' + results.join('\n'));
+}

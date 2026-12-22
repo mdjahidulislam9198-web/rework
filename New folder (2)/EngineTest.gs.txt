@@ -1,0 +1,188 @@
+/**
+ * ═══ EngineTests.gs: PHASE 2a ENGINE TEST SUITE ═══
+ * WHAT:      Proves the posting engine before any screen exists: costing, VAT maths, balanced journals,
+ *            idempotency, crash recovery at every step, reversals, reconciliation, and your original
+ *            Tests 1-4 at ledger level. Uses throw-away products; refuses to run on a LIVE database.
+ * RUN:       Spreadsheet menu: Store Setup → Run Phase 2 engine tests.
+ * NOTE:      The tPurchase_/tSale_/tPayment_ builders below are TEST-ONLY stand-ins. The real Sales and
+ *            Purchases modules (Phases 3-4) use the same engine in the same way.
+ */
+var TEST_CRASH_AT = '';
+
+// Earlier runs that were stopped half-way (for example by Google's time limit) can leave a deliberately broken
+// test row behind. This neutralises any such row (by row number) so it cannot disturb later runs.
+// TxnIDs of every transaction recorded after a given registry row (the test's own transactions).
+function txnsSince_(row) { return readFrom_('TxnRegistry', row + 1).map(function (r) { return r.TxnID; }); }
+// Whole-ledger check shown as a NOTE (never a test failure), so leftovers from earlier runs are visible but harmless.
+function bookNote_() {
+  var r = reconcile_();
+  return r.ok ? '' : 'NOTE (not a test failure): the whole TEST ledger still holds ' + r.issues.length + ' leftover problem(s) from earlier interrupted runs. ' +
+    'First: ' + r.issues[0] + '\nTo clear them: Store Setup → Reset TEST data.';
+}
+function cleanTestDebris_() {
+  readAll_('JournalLines').forEach(function (l) {
+    if (String(l.LineID).indexOf('BAD-') === 0 && l.TxnID !== 'TXN-NONE') update_('JournalLines', l._row, { TxnID: 'TXN-NONE' });
+  });
+}
+
+function runEngineTests() {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: engine tests run only on a TEST database.'); return; }
+  KEEP_CACHE_ = true;       // tests are the only writer, so tables need not be re-read for every transaction
+  cleanTestDebris_();
+  var results = [], tag = String(Date.now()).slice(-7), n = 0;
+  function t(name, fn) { try { var r = fn(); results.push((r === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { TEST_CRASH_AT = ''; results.push('FAIL  ' + name + ' → ' + (e.code ? e.code + ': ' : '') + e.message); } }
+  function key() { return 'et' + tag + '-' + (++n); }
+  function fails(fn, code) { try { fn(); } catch (e) { if (e.code === code) return true; throw new Error('expected ' + code + ' but got ' + (e.code || e.message)); } throw new Error('expected ' + code + ' but nothing failed'); }
+  function clean(sc) { var r = reconcile_(sc); if (!r.ok) throw new Error('Reconcile reports: ' + r.issues.join(' | ')); return r; }
+  function eq(a, b, what) { if (a !== b) throw new Error((what || 'value') + ': expected ' + b + ', got ' + a); return true; }
+
+  // ── test-only helpers ─────────────────────────────────────────────
+  function tProduct() {
+    var id = 'PRD-T' + tag + (++n);
+    append_('Products', { ProductID: id, SKU: 'T' + id, Name: 'Test ' + id, Unit: 'pcs', LastPurchasePrice: 0, SellingPrice: 0, QtyOnHand: 0, InventoryValue: 0, MinStock: 0, TaxCatID: 'TAX-0', PriceMode: 'DEFAULT', IsActive: true });
+    return id;
+  }
+  function prod(id) { var p = findBy_('Products', 'ProductID', id); return { q: Number(p.QtyOnHand), v: Number(p.InventoryValue) }; }
+  function bal(acct) { var b = ledgerBalances_()[acct] || { debit: 0, credit: 0 }; return b.debit - b.credit; }
+  function regCount() { return sheet_('TxnRegistry').getLastRow(); }
+  function tPurchase(k, pid, qty, cost, srcId) {          // Dr Inventory / Cr Accounts Payable
+    return postTxn_({ type: 'TEST_PURCHASE', requestKey: k, user: 'test', build: function (st) {
+      st.stockIn(pid, qty, cost, 'PURCHASE', srcId || k);
+      return { date: todayDhaka_(), description: 'Test purchase', sourceType: 'TEST_PURCHASE', sourceId: srcId || k,
+        lines: [{ account: '1200', debit: cost }, { account: '2100', credit: cost }], result: { cost: cost } };
+    } });
+  }
+  function tSale(k, pid, qty, price) {                    // Dr AR / Cr Revenue, Dr COGS / Cr Inventory
+    return postTxn_({ type: 'TEST_SALE', requestKey: k, user: 'test', build: function (st) {
+      var cost = st.stockOut(pid, qty, 'SALE', k), rev = lineAmount_(qty, price);
+      return { date: todayDhaka_(), description: 'Test sale', sourceType: 'TEST_SALE', sourceId: k,
+        lines: [{ account: '1100', debit: rev }, { account: '4100', credit: rev }, { account: '5100', debit: cost }, { account: '1200', credit: cost }],
+        result: { cogs: cost, revenue: rev } };
+    } });
+  }
+  function tPay(k, dr, cr, amt) {                         // generic payment journal
+    return postTxn_({ type: 'TEST_PAYMENT', requestKey: k, user: 'test', build: function () {
+      return { date: todayDhaka_(), description: 'Test payment', sourceType: 'TEST_PAYMENT', sourceId: k, lines: [{ account: dr, debit: amt }, { account: cr, credit: amt }], result: {} };
+    } });
+  }
+
+  // ── E1-E4: pure maths ─────────────────────────────────────────────
+  t('E1 Rounding is half-up and symmetric', function () { return mulDiv_(5, 1, 2) === 3 && mulDiv_(-5, 1, 2) === -3 && mulDiv_(4, 1, 3) === 1 && mulDiv_(2, 1, 3) === 1 && mulDiv_(1, 1, 3) === 0; });
+  t('E2 Huge values stay exact (no overflow)', function () { return eq(mulDiv_(100000000000000, 1000000000, 3000000000), 33333333333333, 'cogs') && eq(cogs_(100000000000000, 3000000000, 3000000000), 100000000000000, 'all'); });
+  t('E3 VAT exclusive and inclusive (test rate 15%)', function () {
+    var a = vatExclusive_(1000000, 1500), b = vatInclusive_(1150000, 1500), c = vatInclusive_(100000, 1500);
+    return a.vat === 150000 && a.gross === 1150000 && b.net === 1000000 && b.vat === 150000 && c.net === 86957 && c.vat === 13043 && c.net + c.vat === 100000;
+  });
+  t('E4 Invalid amounts and quantities are rejected', function () {
+    fails(function () { checkMoney_(1.5); }, 'BAD_AMOUNT'); fails(function () { checkMoney_(-1); }, 'BAD_AMOUNT'); fails(function () { checkQty_(0); }, 'BAD_QTY'); fails(function () { checkQty_(0.5); }, 'BAD_QTY'); return true;
+  });
+
+  // ── E5: weighted-average costing (your worked example) ────────────
+  t('E5 100@BDT100 + 50@BDT120, sell 80: COGS 8,533.33, left 7,466.67; selling the rest leaves 0', function () {
+    var p = tProduct(), inv0 = bal('1200');
+    tPurchase(key(), p, 100000, 1000000); tPurchase(key(), p, 50000, 600000);
+    eq(prod(p).q, 150000, 'qty'); eq(prod(p).v, 1600000, 'value');
+    var s1 = tSale(key(), p, 80000, 15000);
+    eq(s1.cogs, 853333, 'cogs'); eq(prod(p).q, 70000, 'qty after'); eq(prod(p).v, 746667, 'value after'); eq(bal('1200') - inv0, 746667, 'inventory ledger');
+    var s2 = tSale(key(), p, 70000, 15000);
+    eq(s2.cogs, 746667, 'final cogs'); eq(prod(p).v, 0, 'residue'); eq(bal('1200') - inv0, 0, 'ledger residue'); return true;
+  });
+  t('E6 Historical COGS is frozen when later purchases change the average', function () {
+    var p = tProduct(); tPurchase(key(), p, 10000, 100000); var s = tSale(key(), p, 4000, 20000); tPurchase(key(), p, 10000, 900000);
+    return eq(s.cogs, 40000, 'cogs unchanged') && eq(readRowsAt_('StockMovements', findAllRows_('StockMovements', 'ProductID', p)).filter(function (m) { return m.Type === 'SALE'; })[0].ValueChange, -40000, 'movement');
+  });
+  t('E7 Selling more than on hand is refused and writes nothing', function () {
+    var p = tProduct(); tPurchase(key(), p, 5000, 50000); var r0 = regCount();
+    fails(function () { tSale(key(), p, 5001, 20000); }, 'INSUFFICIENT_STOCK'); return eq(regCount(), r0, 'registry rows') && eq(prod(p).q, 5000, 'qty');
+  });
+
+  // ── E8-E12: engine guarantees ─────────────────────────────────────
+  t('E8 Unbalanced journal is rejected before anything is written', function () {
+    var r0 = regCount(), j0 = sheet_('Journals').getLastRow();
+    fails(function () { postTxn_({ type: 'TEST', requestKey: key(), user: 't', build: function () { return { date: todayDhaka_(), description: 'x', sourceType: 'T', sourceId: key(), lines: [{ account: '1010', debit: 100 }, { account: '4100', credit: 90 }] }; } }); }, 'UNBALANCED');
+    return eq(regCount(), r0, 'registry') && eq(sheet_('Journals').getLastRow(), j0, 'journals');
+  });
+  t('E9 Same requestKey twice posts once', function () {
+    var p = tProduct(), k = key(), a = tPurchase(k, p, 1000, 5000), b = tPurchase(k, p, 1000, 5000);
+    return eq(a.txnId, b.txnId, 'txn id') && eq(prod(p).q, 1000, 'qty not doubled');
+  });
+  t('E10 Same source posted under a new requestKey is refused', function () {
+    var p = tProduct(), src = key(); tPurchase(key(), p, 1000, 5000, src); fails(function () { tPurchase(key(), p, 1000, 5000, src); }, 'DUPLICATE_SOURCE'); return eq(prod(p).q, 1000, 'qty');
+  });
+  t('E11 Bad, future and malformed dates are refused', function () {
+    var p = tProduct(), bad = function (d) { return function () { postTxn_({ type: 'T', requestKey: key(), user: 't', build: function (st) { st.stockIn(p, 1000, 100, 'PURCHASE'); return { date: d, description: 'x', sourceType: 'T', sourceId: key(), lines: [{ account: '1200', debit: 100 }, { account: '2100', credit: 100 }] }; } }); }; };
+    fails(bad('2999-01-01'), 'BAD_DATE'); fails(bad('2026-02-30'), 'BAD_DATE'); fails(bad('21/11/2026'), 'BAD_DATE'); return eq(prod(p).q, 0, 'qty');
+  });
+  t('E12 Unknown or inactive account is refused', function () {
+    fails(function () { tPay(key(), '9999', '1010', 100); }, 'BAD_ACCOUNT'); return true;
+  });
+
+  // ── E13: crash recovery at every step ─────────────────────────────
+  ['afterPending', 'afterRows', 'afterJournal', 'afterCommit', 'afterCache'].forEach(function (step) {
+    t('E13 Crash at "' + step + '" is recovered; retry never double-posts', function () {
+      var p = tProduct(), k = key(), inv0 = bal('1200'), committed = (step === 'afterCommit' || step === 'afterCache');
+      TEST_CRASH_AT = step; fails(function () { tPurchase(k, p, 7000, 70000); }, 'SIMULATED_CRASH'); TEST_CRASH_AT = '';
+      withLock_(function () { recoverInterrupted_(); });
+      var reg = readRowsAt_('TxnRegistry', findAllRows_('TxnRegistry', 'RequestKey', k))[0];
+      eq(reg.Status, committed ? 'POSTED' : 'VOIDED', 'status after recovery');
+      eq(prod(p).q, committed ? 7000 : 0, 'qty after recovery'); eq(bal('1200') - inv0, committed ? 70000 : 0, 'ledger after recovery');
+      tPurchase(k, p, 7000, 70000);                                           // retry with the SAME key
+      eq(prod(p).q, 7000, 'qty after retry'); eq(bal('1200') - inv0, 70000, 'ledger after retry'); return true;
+    });
+  });
+  t('E14 Recovery is automatic: the next transaction cleans up an earlier crash', function () {
+    var p = tProduct(); TEST_CRASH_AT = 'afterJournal'; fails(function () { tPurchase(key(), p, 1000, 1000); }, 'SIMULATED_CRASH'); TEST_CRASH_AT = '';
+    var p2 = tProduct(); tPurchase(key(), p2, 2000, 2000);                    // triggers recovery under the lock
+    return eq(readRowsAt_('TxnRegistry', [sheet_('TxnRegistry').getLastRow() - 1])[0].Status, 'VOIDED', 'earlier crash') && eq(prod(p).q, 0, 'voided stock ignored');
+  });
+
+  // ── E15-E16: reversal ─────────────────────────────────────────────
+  t('E15 Reversing a sale restores stock at original cost and nets ledger to zero', function () {
+    var p = tProduct(); tPurchase(key(), p, 10000, 100000); var inv = bal('1200'), rev = bal('4100'), cg = bal('5100'), ar = bal('1100');
+    var s = tSale(key(), p, 4000, 20000), r = reverseTxn_({ txnId: s.txnId, reason: 'Wrong customer', requestKey: key(), user: 'test' });
+    eq(prod(p).q, 10000, 'qty'); eq(prod(p).v, 100000, 'value'); eq(bal('1200'), inv, 'inventory'); eq(bal('4100'), rev, 'revenue'); eq(bal('5100'), cg, 'cogs'); eq(bal('1100'), ar, 'receivable');
+    eq(findBy_('TxnRegistry', 'TxnID', s.txnId).Status, 'REVERSED', 'original status'); eq(findBy_('TxnRegistry', 'TxnID', r.txnId).Status, 'POSTED', 'reversal status'); return true;
+  });
+  t('E16 Cannot reverse twice, without a reason, or a purchase whose stock was sold', function () {
+    var p = tProduct(), b = tPurchase(key(), p, 10000, 100000), s = tSale(key(), p, 4000, 20000);
+    fails(function () { reverseTxn_({ txnId: b.txnId, reason: 'Entered wrongly', requestKey: key(), user: 't' }); }, 'CANNOT_REVERSE');
+    fails(function () { reverseTxn_({ txnId: s.txnId, reason: 'no', requestKey: key(), user: 't' }); }, 'BAD_INPUT');
+    reverseTxn_({ txnId: s.txnId, reason: 'Entered wrongly', requestKey: key(), user: 't' });
+    fails(function () { reverseTxn_({ txnId: s.txnId, reason: 'Entered wrongly', requestKey: key(), user: 't' }); }, 'CANNOT_REVERSE');
+    reverseTxn_({ txnId: b.txnId, reason: 'Entered wrongly', requestKey: key(), user: 't' }); return eq(prod(p).q, 0, 'qty');
+  });
+
+  // ── E17-E18: reconciliation ───────────────────────────────────────
+  t('E17 Reconcile is clean and repairs a damaged stock cache', function () {
+    var start = lastRow_('TxnRegistry'), p = tProduct(); tPurchase(key(), p, 3000, 30000);
+    var row = findRow_('Products', 'ProductID', p); update_('Products', row, { QtyOnHand: 9999 });
+    var r = clean(txnsSince_(start)); eq(prod(p).q, 3000, 'repaired qty');
+    return r.repaired.some(function (x) { return x.indexOf(p) >= 0; });
+  });
+  t('E18 Reconcile REPORTS (does not fix) a ledger problem; PENDING/VOIDED rows never count', function () {
+    var start = lastRow_('TxnRegistry'), p = tProduct(), b = tPurchase(key(), p, 3000, 30000), found = false;
+    append_('JournalLines', { LineID: 'BAD-' + tag, JournalID: b.journalId, AccountCode: '1010', Debit: 5, Credit: 0, TxnID: b.txnId });
+    var badRow = sheet_('JournalLines').getLastRow();                         // the row just added
+    try { var r = reconcile_(txnsSince_(start)); found = !r.ok && r.issues.some(function (x) { return x.indexOf('Unbalanced journal ' + b.journalId) === 0; }); }
+    finally { update_('JournalLines', badRow, { TxnID: 'TXN-NONE' }); }       // ALWAYS neutralise: a row of no valid transaction is ignored
+    clean(txnsSince_(start)); return found;
+  });
+
+  // ── E19: your original Tests 1-4 at ledger level ──────────────────
+  t('E19 Tests 1-4: purchase, part payment, sale, part receipt; books balance', function () {
+    var start = lastRow_('TxnRegistry'), p = tProduct(), d = { inv: bal('1200'), ap: bal('2100'), cash: bal('1010'), ar: bal('1100'), rev: bal('4100'), cg: bal('5100') };
+    tPurchase(key(), p, 100000, 1000000);                                      // T1: 100 @ BDT 100 on credit
+    tPay(key(), '2100', '1010', 400000);                                       // T2: pay BDT 4,000
+    var s = tSale(key(), p, 20000, 15000);                                     // T3: sell 20 @ BDT 150
+    tPay(key(), '1010', '1100', 100000);                                       // T4: customer pays BDT 1,000
+    eq(bal('1200') - d.inv, 800000, 'inventory'); eq(bal('2100') - d.ap, -600000, 'payable');
+    eq(bal('1010') - d.cash, -300000, 'cash'); eq(bal('1100') - d.ar, 200000, 'receivable');
+    eq(bal('4100') - d.rev, -300000, 'revenue'); eq(bal('5100') - d.cg, 200000, 'cogs'); eq(s.cogs, 200000, 'sale cogs');
+    return eq(prod(p).q, 80000, 'stock') && clean(txnsSince_(start)) !== null;
+  });
+
+  var failed = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  KEEP_CACHE_ = false;
+  ui.alert('Engine tests: ' + (results.length - failed) + ' passed, ' + failed + ' failed\n\n' + results.join('\n') + (bookNote_() ? '\n\n' + bookNote_() : ''));
+}

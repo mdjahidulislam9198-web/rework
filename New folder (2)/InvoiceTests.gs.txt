@@ -1,0 +1,71 @@
+/**
+ * ═══ InvoiceTests.gs: PHASE 3c TEST SUITE (PDF invoices) ═══
+ * RUN: spreadsheet menu → Store Setup → Run Phase 3c invoice tests. TEST database only.
+ * Needs Drive access: Google will ask you to approve it the first time. Creates a few small PDFs in your TEST "Invoices" folder.
+ */
+function runInvoiceTests() {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: invoice tests run only on a TEST database.'); return; }
+  KEEP_CACHE_ = true; cleanTestDebris_();
+  var results = [], tag = String(Date.now()).slice(-6), n = 0, A = { user: { Role: 'ADMIN', Username: 'zt' } }, S = { user: { Role: 'STAFF', Username: 'zs' } };
+  function t(name, fn) { try { var r = fn(); results.push((r === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { results.push('FAIL  ' + name + ' → ' + (e.code ? e.code + ': ' : '') + e.message); } }
+  function key() { return 'iv' + tag + '-' + (++n); }
+  function eq(a, b, w) { if (a !== b) throw new Error((w || 'value') + ': expected ' + b + ', got ' + a); return true; }
+  function has(html, text) { if (html.indexOf(text) < 0) throw new Error('invoice is missing: ' + text); return true; }
+  function lacks(html, text) { if (html.indexOf(text) >= 0) throw new Error('invoice should not contain: ' + text); return true; }
+  function fails(fn, code) { try { fn(); } catch (e) { if (e.code === code) return true; throw new Error('expected ' + code + ' but got ' + (e.code || e.message)); } throw new Error('expected ' + code + ' but nothing failed'); }
+  function mkProd(extra) { return Inventory_create(A, Object.assign({ sku: 'iv' + tag + (++n), name: 'Invoice item ' + n, unit: 'pcs', sellingPrice: 15000, purchasePrice: 10000 }, extra || {})).productId; }
+  function stock(pid, qty, cost) { var k = key(); postTxn_({ type: 'TEST_PURCHASE', requestKey: k, user: 't', build: function (st) { st.stockIn(pid, qty, cost, 'PURCHASE', k); return { date: todayDhaka_(), description: 'x', sourceType: 'TEST_PURCHASE', sourceId: k, lines: [{ account: '1200', debit: cost }, { account: '2100', credit: cost }] }; } }); }
+  function cust(name) { return Customers_create(A, { name: name || ('Inv Cust ' + (++n) + ' ' + tag), phone: '01712345678', address: '12 Lake Road, Dhaka', creditDays: 15 }).customerId; }
+  function sell(body) { return Sales_create(A, body, { requestKey: key() }); }
+  function html(saleId, biz) { var d = Sales_get(A, { saleId: saleId }); return invoiceHtml_({ biz: biz || { name: 'Test Shop', address: '1 Main Road', phone: '01711111111', bin: '', logo: '' }, sale: d.sale, items: d.items, payments: d.payments }); }
+  function setVat(on) { update_('Settings', findRow_('Settings', 'Key', 'VatEnabled'), { Value: on }); }
+
+  t('V1 Amounts and quantities are formatted correctly', function () {
+    eq(bdtText_(123456), 'BDT 1,234.56', 'money'); eq(bdtText_(5), 'BDT 0.05', 'small'); eq(bdtText_(100000000), 'BDT 1,000,000.00', 'large'); eq(bdtText_(-250), '-BDT 2.50', 'negative');
+    return eq(qtyText_(1500), '1.5', 'fraction') && eq(qtyText_(20000), '20', 'whole');
+  });
+  t('V2 Cash invoice shows business, customer, item, total, PAID; no VAT column; no "undefined"', function () {
+    var p = mkProd(); stock(p, 100000, 1000000); var c = cust('Rahim & Sons ' + tag), r = sell({ customerId: c, items: [{ productId: p, qty: 20000 }], payments: [{ method: 'CASH', amount: 300000 }] }), h = html(r.saleId);
+    has(h, r.invoiceNo); has(h, 'Test Shop'); has(h, 'Rahim &amp; Sons'); has(h, 'BDT 3,000.00'); has(h, 'PAID'); has(h, 'Invoice item'); has(h, '12 Lake Road'); lacks(h, '<th class="r">VAT</th>'); lacks(h, 'undefined'); return lacks(h, 'NaN');
+  });
+  t('V3 Credit invoice shows PARTIAL, paid, balance due and due date', function () {
+    var p = mkProd({ sellingPrice: 100000 }); stock(p, 100000, 1000000); var r = sell({ customerId: cust(), items: [{ productId: p, qty: 10000 }], payments: [{ method: 'CASH', amount: 400000 }, { method: 'BKASH', amount: 100000, reference: 'TRX9' }] }), h = html(r.saleId);
+    has(h, 'PARTIAL'); has(h, 'BDT 10,000.00'); has(h, 'BDT 5,000.00'); has(h, 'Balance due'); has(h, 'Due date: ' + r.dueDate); has(h, 'BKASH'); has(h, 'TRX9'); return has(h, 'BDT 4,000.00');
+  });
+  t('V4 VAT appears on the invoice only when the sale carries VAT (test rate 15%)', function () {
+    var tc = 'TAX-V' + tag; append_('TaxCategories', { TaxCatID: tc, Name: 'Test 15 v', RateBps: 1500, IsActive: true });
+    var p = mkProd({ sellingPrice: 100000 }); update_('Products', findRow_('Products', 'ProductID', p), { TaxCatID: tc }); stock(p, 10000, 100000); setVat(true);
+    try { var r = sell({ items: [{ productId: p, qty: 1000 }], payments: [{ method: 'CASH', amount: 115000 }] }), h = html(r.saleId); has(h, '<th class="r">VAT</th>'); has(h, 'BDT 150.00'); has(h, 'BDT 1,150.00'); has(h, '15%'); } finally { setVat(false); }
+    return true;
+  });
+  t('V5 Customer and item names are escaped (no HTML injection)', function () {
+    var p = mkProd({ name: 'Wire "2.5" <b>x</b>' }); stock(p, 10000, 100000); var r = sell({ customerId: cust('<script>alert(1)</script>'), items: [{ productId: p, qty: 1000 }], payments: [{ method: 'CASH', amount: 15000 }] }), h = html(r.saleId);
+    has(h, '&lt;script&gt;'); lacks(h, '<script>'); has(h, '&lt;b&gt;x&lt;/b&gt;'); return lacks(h, '<b>x</b>');
+  });
+  t('V6 PDF is built once, saved in Drive, its id stored on the sale; Admin can rebuild, Staff cannot', function () {
+    var p = mkProd(); stock(p, 10000, 100000); var r = sell({ items: [{ productId: p, qty: 1000 }], payments: [{ method: 'CASH', amount: 15000 }] });
+    var a = Invoice_get(A, { saleId: r.saleId }); eq(a.base64.indexOf('JVBER'), 0, 'looks like a PDF'); eq(a.name, 'Invoice-' + r.invoiceNo + '.pdf', 'file name');
+    eq(String(findBy_('Sales', 'SaleID', r.saleId).InvoiceFileID), a.fileId, 'saved on the sale record');
+    var b = Invoice_get(S, { saleId: r.saleId, force: true }); eq(b.fileId, a.fileId, 'Staff force ignored; stored file reused');
+    var c = Invoice_get(A, { saleId: r.saleId, force: true }); if (c.fileId === a.fileId) throw new Error('Admin rebuild should create a new file');
+    eq(DriveApp.getFileById(a.fileId).isTrashed(), true, 'old file trashed'); return eq(String(findBy_('Sales', 'SaleID', r.saleId).InvoiceFileID), c.fileId, 'new id saved');
+  });
+  t('V7 A reversed sale prints REVERSED / VOID', function () {
+    var p = mkProd(); stock(p, 10000, 100000); var r = sell({ items: [{ productId: p, qty: 1000 }], payments: [{ method: 'CASH', amount: 15000 }] });
+    Doc_reverse(A, { txnId: r.txnId, reason: 'Entered by mistake' }, { requestKey: key() }); return has(html(r.saleId), 'REVERSED / VOID');
+  });
+  t('V8 Unknown sale is refused; Staff can fetch an invoice', function () {
+    fails(function () { Invoice_get(A, { saleId: 'SAL-999999' }); }, 'NOT_FOUND');
+    var p = mkProd(); stock(p, 10000, 100000); var r = sell({ items: [{ productId: p, qty: 1000 }], payments: [{ method: 'CASH', amount: 15000 }] });
+    return eq(Invoice_get(S, { saleId: r.saleId }).base64.indexOf('JVBER'), 0, 'staff invoice');
+  });
+  t('V9 Settings: business details can be saved (new keys are added), bad values refused', function () {
+    Settings_update(A, { values: { LogoFileId: '' } }); fails(function () { Settings_update(A, { values: { InvoicePrefix: 'bad prefix!' } }); }, 'BAD_INPUT');
+    fails(function () { Settings_update(A, { values: { LogoFileId: 'x y' } }); }, 'BAD_INPUT'); return eq(Settings_get().LogoFileId, '', 'saved');
+  });
+
+  KEEP_CACHE_ = false;
+  var failed = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  ui.alert('Invoice tests: ' + (results.length - failed) + ' passed, ' + failed + ' failed\n\n' + results.join('\n'));
+}

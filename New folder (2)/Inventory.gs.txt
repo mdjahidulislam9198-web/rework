@@ -1,0 +1,168 @@
+/**
+ * ═══ Inventory.gs: PRODUCTS, STOCK ADJUSTMENTS, VALUATION, HISTORY ═══
+ * RULES:   Stock quantity and stock value are NEVER edited directly. They change only through posted
+ *          transactions (purchases, sales, adjustments), via the posting engine.
+ *          STAFF can see products, quantities and selling prices; they never see costs.
+ * CUSTOMIZE: reason codes in ADJ_REASONS. Add a product field: add it to SCHEMA.Products (Config.gs),
+ *          then to productView_ and Inventory_create / Inventory_update below.
+ */
+var ADJ_REASONS = ['DAMAGED', 'LOST', 'EXPIRED', 'COUNT_CORRECTION', 'FOUND', 'OTHER'];
+
+// ═══ SECTION: Helpers ═══
+function cleanText_(v, min, max, label) {
+  var s = String(v === undefined || v === null ? '' : v).trim();
+  if (s.length < min || s.length > max) throw err_('BAD_INPUT', label + ': ' + (min ? min + ' to ' : 'up to ') + max + ' characters.');
+  return s;
+}
+// Unit of measure must be a word (pcs, m, kg, box). Digits are refused so a quantity cannot be typed here by mistake.
+function unitText_(v) {
+  var s = cleanText_(v, 1, 20, 'Unit');
+  if (!/^[A-Za-z][A-Za-z .\/-]*$/.test(s)) throw err_('BAD_INPUT', 'Unit must be a word such as pcs, m, kg or box (no numbers). Stock quantity is not entered here.');
+  return s;
+}
+function wholeNumber_(v, label, allowZero) {
+  if (typeof v !== 'number' || v % 1 !== 0 || v < 0 || (!allowZero && v === 0)) throw err_('BAD_INPUT', label + ' must be a whole number' + (allowZero ? '' : ' above zero') + '.');
+  return v;
+}
+// Costs (purchase price, average cost, stock value) are only included for Admins.
+function productView_(p, showCost) {
+  var q = Number(p.QtyOnHand) || 0, v = Number(p.InventoryValue) || 0, min = Number(p.MinStock) || 0;
+  var o = { productId: p.ProductID, sku: p.SKU, name: p.Name, category: p.Category, brand: p.Brand, unit: p.Unit,
+    sellingPrice: Number(p.SellingPrice) || 0, qty: q, minStock: min, low: min > 0 && q <= min,
+    isActive: isTrue_(p.IsActive), taxCatId: p.TaxCatID, priceMode: p.PriceMode };
+  if (showCost) { o.purchasePrice = Number(p.LastPurchasePrice) || 0; o.value = v; o.avgCost = q > 0 ? mulDiv_(v, 1000, q) : 0; }
+  return o;
+}
+function isAdmin_(ctx) { return ctx.user.Role === 'ADMIN'; }
+function dateStr_(v) { return v instanceof Date ? Utilities.formatDate(v, 'Asia/Dhaka', 'yyyy-MM-dd') : String(v).slice(0, 10); }
+
+// ═══ SECTION: Reading products ═══
+// p: {search, lowOnly, includeInactive}
+function Inventory_list(ctx, p) {
+  var s = String(p.search || '').trim().toLowerCase(), admin = isAdmin_(ctx);
+  return readAll_('Products').filter(function (r) {
+    if (!isTrue_(r.IsActive) && !(p.includeInactive && admin)) return false;
+    if (s && String(r.Name).toLowerCase().indexOf(s) < 0 && String(r.SKU).toLowerCase().indexOf(s) < 0) return false;
+    if (p.lowOnly) { var min = Number(r.MinStock) || 0; if (!(min > 0 && Number(r.QtyOnHand) <= min)) return false; }
+    return true;
+  }).map(function (r) { return productView_(r, admin); })
+    .sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+}
+
+// Product-wise stock movement history (valid transactions only). Costs hidden from Staff.
+function Inventory_history(ctx, p) {
+  var admin = isAdmin_(ctx), m = statusMap_();
+  return readRowsAt_('StockMovements', findAllRows_('StockMovements', 'ProductID', String(p.productId)))
+    .filter(function (mv) { return isValid_(m, mv.TxnID); })
+    .slice(-200).reverse().map(function (mv) {
+      var o = { date: mv.Date, type: mv.Type, qtyChange: Number(mv.QtyChange), qtyAfter: Number(mv.QtyAfter), refType: mv.RefType, refId: mv.RefID };
+      if (admin) { o.unitCost = Number(mv.UnitCost); o.valueChange = Number(mv.ValueChange); o.valueAfter = Number(mv.ValueAfter); }
+      return o;
+    });
+}
+
+// ═══ SECTION: Creating and editing products (Admin) ═══
+function Inventory_create(ctx, p) {
+  var sku = cleanText_(p.sku, 1, 40, 'SKU').toUpperCase();
+  var data = { Name: cleanText_(p.name, 2, 100, 'Name'), Category: cleanText_(p.category, 0, 60, 'Category'), Brand: cleanText_(p.brand, 0, 60, 'Brand'),
+    Unit: unitText_(p.unit), SellingPrice: wholeNumber_(p.sellingPrice, 'Selling price', true),
+    LastPurchasePrice: wholeNumber_(p.purchasePrice || 0, 'Purchase price', true), MinStock: wholeNumber_(p.minStock || 0, 'Minimum stock', true) };
+  checkMoney_(data.SellingPrice); checkMoney_(data.LastPurchasePrice);
+  return withLock_(function () {
+    if (findRow_('Products', 'SKU', sku)) throw err_('DUPLICATE', 'SKU ' + sku + ' already exists.');
+    var id = nextId_('PRD');
+    append_('Products', Object.assign({ ProductID: id, SKU: sku, QtyOnHand: 0, InventoryValue: 0, TaxCatID: 'TAX-0', PriceMode: 'DEFAULT', IsActive: true }, data));
+    audit_(ctx.user.Username, 'PRODUCT_CREATED', 'Product', id, sku + ' ' + data.Name);
+    return productView_(findBy_('Products', 'ProductID', id), true);
+  });
+}
+function Inventory_update(ctx, p) {
+  ['qty', 'qtyOnHand', 'value', 'inventoryValue'].forEach(function (k) { if (k in p) throw err_('BAD_INPUT', 'Stock cannot be edited directly. Use a stock adjustment.'); });
+  return withLock_(function () {
+    var row = findRow_('Products', 'ProductID', String(p.productId)); if (!row) throw err_('NOT_FOUND', 'No such product.');
+    var patch = {}, changes = [], old = readRow_('Products', row);
+    if ('sku' in p) { var sku = cleanText_(p.sku, 1, 40, 'SKU').toUpperCase(), other = findRow_('Products', 'SKU', sku); if (other && other !== row) throw err_('DUPLICATE', 'SKU ' + sku + ' already exists.'); patch.SKU = sku; }
+    if ('name' in p) patch.Name = cleanText_(p.name, 2, 100, 'Name');
+    if ('category' in p) patch.Category = cleanText_(p.category, 0, 60, 'Category');
+    if ('brand' in p) patch.Brand = cleanText_(p.brand, 0, 60, 'Brand');
+    if ('unit' in p) patch.Unit = unitText_(p.unit);
+    if ('sellingPrice' in p) { patch.SellingPrice = wholeNumber_(p.sellingPrice, 'Selling price', true); checkMoney_(patch.SellingPrice); }
+    if ('purchasePrice' in p) { patch.LastPurchasePrice = wholeNumber_(p.purchasePrice, 'Purchase price', true); checkMoney_(patch.LastPurchasePrice); }
+    if ('minStock' in p) patch.MinStock = wholeNumber_(p.minStock, 'Minimum stock', true);
+    Object.keys(patch).forEach(function (k) { if (String(old[k]) !== String(patch[k])) changes.push(k + ': ' + old[k] + ' → ' + patch[k]); });
+    if (!changes.length) return productView_(old, true);
+    update_('Products', row, patch);
+    audit_(ctx.user.Username, 'PRODUCT_UPDATED', 'Product', old.ProductID, changes.join('; '));
+    return productView_(readRow_('Products', row), true);
+  });
+}
+// A product that still has stock cannot be hidden (it would vanish from reports).
+function Inventory_setActive(ctx, p) {
+  return withLock_(function () {
+    var row = findRow_('Products', 'ProductID', String(p.productId)); if (!row) throw err_('NOT_FOUND', 'No such product.');
+    var pr = readRow_('Products', row), active = p.isActive === true;
+    if (!active && Number(pr.QtyOnHand) !== 0) throw err_('HAS_STOCK', 'This product still has stock. Adjust it to zero first.');
+    update_('Products', row, { IsActive: active });
+    audit_(ctx.user.Username, active ? 'PRODUCT_ENABLED' : 'PRODUCT_DISABLED', 'Product', pr.ProductID, '');
+    return productView_(readRow_('Products', row), true);
+  });
+}
+
+// ═══ SECTION: Stock adjustment (Admin; mandatory reason; posts through the engine) ═══
+// p: {date?, reasonCode, reasonNote, items:[{productId, qtyChange (signed thousandths), unitCost? (poisha per unit)}]}
+// Decrease: Dr Inventory Adjustments (5300) / Cr Inventory, at current average cost.
+// Increase: Dr Inventory / Cr Inventory Adjustments, at current average cost
+//           (if the product has no stock to average from, unitCost is required).
+function Inventory_adjust(ctx, p, req) {
+  if (ADJ_REASONS.indexOf(p.reasonCode) < 0) throw err_('BAD_INPUT', 'Choose a reason: ' + ADJ_REASONS.join(', ') + '.');
+  var note = cleanText_(p.reasonNote, 5, 200, 'Reason note'), items = p.items, seen = {};
+  if (!Array.isArray(items) || items.length < 1 || items.length > 50) throw err_('BAD_INPUT', 'Add 1 to 50 products.');
+  items.forEach(function (it) {
+    if (typeof it.qtyChange !== 'number' || it.qtyChange % 1 !== 0 || it.qtyChange === 0 || Math.abs(it.qtyChange) > MAX_QTY) throw err_('BAD_QTY', 'Quantity change must be a non-zero whole number of thousandths.');
+    if (seen[it.productId]) throw err_('BAD_INPUT', 'A product appears twice.'); seen[it.productId] = 1;
+  });
+  return postTxn_({ type: 'STOCK_ADJUSTMENT', requestKey: req.requestKey, user: ctx.user.Username, build: function (st) {
+    var adjId = nextId_('ADJ'), out = 0, inn = 0, rows = [];
+    items.forEach(function (it, i) {
+      var q = it.qtyChange, pr = st.product(it.productId), cost, signed;
+      if (q < 0) { cost = st.stockOut(it.productId, -q, 'ADJUSTMENT', adjId); out += cost; signed = -cost; }
+      else {
+        if (pr.qty > 0 && pr.value > 0) cost = mulDiv_(pr.value, q, pr.qty);
+        else { if (!(it.unitCost > 0)) throw err_('BAD_INPUT', 'Enter a unit cost for ' + pr.name + ' (no stock to average from).'); checkMoney_(it.unitCost); cost = lineAmount_(q, it.unitCost); }
+        st.stockIn(it.productId, q, cost, 'ADJUSTMENT', adjId); inn += cost; signed = cost;
+      }
+      rows.push({ AdjItemID: adjId + '-' + (i + 1), AdjustmentID: adjId, ProductID: it.productId, QtyChange: q, UnitCost: mulDiv_(cost, 1000, Math.abs(q)), ValueChange: signed });
+    });
+    if (out === 0 && inn === 0) throw err_('BAD_INPUT', 'This adjustment has no value; nothing to post.');
+    return { date: p.date || todayDhaka_(), description: 'Stock adjustment ' + adjId + ' (' + p.reasonCode + '): ' + note,
+      sourceType: 'STOCK_ADJUSTMENT', sourceId: adjId,
+      lines: [{ account: '5300', debit: out }, { account: '1200', credit: out }, { account: '1200', debit: inn }, { account: '5300', credit: inn }],
+      rows: { StockAdjustments: [{ AdjustmentID: adjId, Date: p.date || todayDhaka_(), ReasonCode: p.reasonCode, ReasonNote: note, TotalValueChange: inn - out, CreatedBy: ctx.user.Username, CreatedAt: nowIso_() }], StockAdjustmentItems: rows },
+      result: { adjustmentId: adjId, totalValueChange: inn - out } };
+  } });
+}
+
+// ═══ SECTION: Inventory valuation report (Admin) ═══
+// As of a date, from valid stock movements. Average cost per unit is DISPLAY-ONLY (value ÷ quantity);
+// the authoritative figure is the total value, which must equal the Inventory (1200) ledger balance.
+function Inventory_valuation(ctx, p) {
+  var asOf = p.asOf || todayDhaka_(); checkDate_(asOf);
+  var m = statusMap_(), sums = {}, ledger = 0, total = 0;
+  readAll_('StockMovements').forEach(function (mv) {
+    if (!isValid_(m, mv.TxnID) || dateStr_(mv.Date) > asOf) return;
+    var s = sums[mv.ProductID] = sums[mv.ProductID] || { q: 0, v: 0 }; s.q += Number(mv.QtyChange); s.v += Number(mv.ValueChange);
+  });
+  var rows = [];
+  readAll_('Products').forEach(function (pr) {
+    var s = sums[pr.ProductID] || { q: 0, v: 0 };
+    if (!isTrue_(pr.IsActive) && s.q === 0) return;
+    var min = Number(pr.MinStock) || 0, price = Number(pr.SellingPrice) || 0, avg = s.q > 0 ? mulDiv_(s.v, 1000, s.q) : 0;
+    total += s.v;
+    rows.push({ productId: pr.ProductID, sku: pr.SKU, name: pr.Name, category: pr.Category, unit: pr.Unit, qty: s.q, avgCost: avg, value: s.v,
+      sellingPrice: price, minStock: min, low: min > 0 && s.q <= min, marginPerUnit: price - avg });
+  });
+  rows.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+  var jOk = {}; readAll_('Journals').forEach(function (j) { if (isValid_(m, j.TxnID) && dateStr_(j.Date) <= asOf) jOk[j.JournalID] = 1; });
+  readAll_('JournalLines').forEach(function (l) { if (String(l.AccountCode) === '1200' && jOk[l.JournalID]) ledger += (Number(l.Debit) || 0) - (Number(l.Credit) || 0); });
+  return { asOf: asOf, rows: rows, totalValue: total, ledgerValue: ledger, matches: ledger === total };
+}

@@ -1,0 +1,118 @@
+/**
+ * ═══ Config.gs: CONSTANTS, SHEET STRUCTURE, SEED DATA ═══
+ * WHAT:      Single place that defines every sheet's columns and the starting data.
+ * CUSTOMIZE: Add a column by appending its name to the right line in SCHEMA, then re-run
+ *            "Set up database" (it adds missing sheets only; for a new column on an existing
+ *            sheet, add the header cell by hand in the same position).
+ * RULES:     Money is stored as INTEGER POISHA. Quantities as INTEGER THOUSANDTHS.
+ *            Dates/times are stored as TEXT: business dates 'yyyy-MM-dd', timestamps ISO-8601.
+ *            Account codes are always STRINGS.
+ */
+
+var API_VERSION   = '1.0';       // major version must match the frontend
+var MIN_ITERATIONS = 600000;     // PBKDF2 iterations enforced for every password
+var ROLES = ['ADMIN', 'STAFF'];
+
+// ═══ SECTION: Sheet columns (space-separated for readability) ═══
+var SCHEMA = {
+  Settings:   'Key Value',
+  Users:      'UserID Username FullName Role Salt Iterations AuthHash HashVersion SetupCodeHash SetupCodeExpires IsActive FailedAttempts LockedUntil CreatedAt',
+  Sessions:   'TokenHash UserID CreatedAt ExpiresAt IsRevoked LastSeen',
+  PaymentMethods: 'Code Label AccountCode IsActive SortOrder',
+  TaxCategories:  'TaxCatID Name RateBps IsActive',
+  Products:   'ProductID SKU Name Category Brand Unit LastPurchasePrice SellingPrice QtyOnHand InventoryValue MinStock TaxCatID PriceMode IsActive',
+  StockMovements: 'MovementID Date ProductID Type QtyChange UnitCost ValueChange QtyAfter ValueAfter RefType RefID TxnID',
+  Customers:  'CustomerID Name Phone Address CreditDays Notes IsActive',
+  Vendors:    'VendorID Name Phone Address TermsDays Notes IsActive',
+  Sales:      'SaleID DocType InvoiceNo Date DueDate CustomerID NetTotal VatTotal Discount Total Paid Due PayStatus COGSTotal Status JournalID InvoiceFileID TxnID CreatedBy CreatedAt',
+  SaleItems:  'SaleItemID SaleID ProductID NameSnapshot Qty UnitPrice DiscountNet TaxCatID RateBps PriceMode LineNet LineVat LineGross UnitCost LineCOGS',
+  Purchases:  'PurchaseID DocType Date DueDate VendorID SupplierInvoiceNo NetTotal VatTotal Total Paid Due PayStatus Status JournalID TxnID CreatedBy CreatedAt',
+  PurchaseItems: 'PurchaseItemID PurchaseID ProductID Qty UnitCost TaxCatID RateBps LineNet LineVat LineTotal',
+  Payments:   'PaymentID Date Direction PartyType PartyID TotalAmount AllocMode IsInitial Note Status JournalID TxnID CreatedBy CreatedAt',
+  PaymentLines: 'LineID PaymentID Method Amount Reference',
+  PaymentAllocations: 'AllocID SourceType SourceID BillType BillID Amount Date TxnID',
+  StockAdjustments: 'AdjustmentID Date ReasonCode ReasonNote TotalValueChange Status JournalID TxnID CreatedBy CreatedAt',
+  StockAdjustmentItems: 'AdjItemID AdjustmentID ProductID QtyChange UnitCost ValueChange',
+  ExpenseCategories: 'CategoryID Name AccountCode IsActive',
+  Expenses:   'ExpenseID Date CategoryID Description Amount Method Reference Status JournalID TxnID CreatedBy CreatedAt',
+  Accounts:   'Code Name Type NormalSide IsSystem IsActive',
+  Journals:   'JournalID Date Description SourceType SourceID Status ReversalOf TotalDebit TotalCredit TxnID',
+  JournalLines: 'LineID JournalID AccountCode Debit Credit PartyType PartyID Memo TxnID',
+  TxnRegistry: 'TxnID Type Status RequestKey ResultJSON CreatedBy CreatedAt CommittedAt CacheApplied VoidReason ReversalOfTxnID ReversedByTxnID',
+  AuditLog:   'Timestamp User Action EntityType EntityID Detail',
+  Counters:   'Name NextValue',
+  Returns:    'ReturnID Date Type LinkedBillID PartyID Saleable Reason NetTotal VatTotal Total Status JournalID TxnID CreatedBy CreatedAt',
+  ReturnItems: 'ReturnItemID ReturnID ProductID Qty UnitAmount LineNet LineVat'
+};
+function cols_(name) { return SCHEMA[name].split(' '); }
+
+// Columns whose names match are formatted as plain TEXT so Sheets never converts
+// dates, leading-zero phone numbers, or hex hashes that look like numbers.
+var TEXT_COLUMN_PATTERN = /(At|Until|Expires|Timestamp|Date|Seen|Hash|Salt|Phone|SKU|No|Reference|Code)$/;
+
+// Ledger-type sheets get a "warning on edit" shield against accidental typing.
+var PROTECTED_SHEETS = ['StockMovements','Sales','SaleItems','Purchases','PurchaseItems','Payments',
+  'PaymentLines','PaymentAllocations','StockAdjustments','StockAdjustmentItems','Expenses',
+  'Journals','JournalLines','TxnRegistry','AuditLog','Sessions','Returns','ReturnItems'];
+
+// ═══ SECTION: Settings seeded on first setup (Admin can change most later) ═══
+var DEFAULT_SETTINGS = [
+  ['BusinessName', 'My Electrical Store'], ['BusinessAddress', ''], ['BusinessPhone', ''],
+  ['Currency', 'BDT'], ['DateFormat', 'dd/MM/yyyy'],
+  ['VatEnabled', false], ['PricesIncludeVatDefault', false], ['VatLabel', 'VAT'], ['BIN', ''],
+  ['InputVatEnabled', false],
+  ['AllowNegativeStock', false], ['InvoicePrefix', 'INV'],
+  ['DefaultCreditDaysCustomer', 30], ['DefaultCreditDaysVendor', 30], ['AgingBuckets', '30,60,90'],
+  ['SessionHours', 6], ['MaxFailedAttempts', 5], ['LockMinutes', 15],
+  ['OpeningDate', ''], ['OpeningFinalized', false]
+];
+// Settings an Admin may change through the app (others are system-controlled).
+var EDITABLE_SETTINGS = ['BusinessName','BusinessAddress','BusinessPhone','DateFormat','VatEnabled',
+  'PricesIncludeVatDefault','VatLabel','BIN','InputVatEnabled','AllowNegativeStock','InvoicePrefix',
+  'DefaultCreditDaysCustomer','DefaultCreditDaysVendor','AgingBuckets','LogoFileId'];
+
+// Settings are stored as text in the sheet; the app converts them using these lists.
+var BOOL_SETTINGS = ['VatEnabled','PricesIncludeVatDefault','InputVatEnabled','AllowNegativeStock','OpeningFinalized'];
+var NUM_SETTINGS  = ['DefaultCreditDaysCustomer','DefaultCreditDaysVendor','SessionHours','MaxFailedAttempts','LockMinutes'];
+
+// ═══ SECTION: Chart of Accounts [code, name, type, normal side, system?, active?] ═══
+// CUSTOMIZE: add accounts here BEFORE first setup, or later on the Accounts sheet.
+var DEFAULT_ACCOUNTS = [
+  ['1010','Cash in Hand','ASSET','DR',true,true], ['1020','Bank Account','ASSET','DR',true,true],
+  ['1030','bKash','ASSET','DR',true,true], ['1040','Nagad','ASSET','DR',true,true],
+  ['1100','Accounts Receivable','ASSET','DR',true,true], ['1200','Inventory','ASSET','DR',true,true],
+  ['1300','VAT Receivable (Input VAT)','ASSET','DR',true,true],
+  ['2100','Accounts Payable','LIABILITY','CR',true,true], ['2200','Other Payables','LIABILITY','CR',true,true],
+  ['2210','VAT Payable (Output VAT)','LIABILITY','CR',true,true],
+  ['3100','Owner/Partner Capital','EQUITY','CR',true,true], ['3200','Accumulated Profit','EQUITY','CR',true,true],
+  ['4100','Sales Revenue','REVENUE','CR',true,true], ['4200','Sales Returns','REVENUE','DR',true,true],
+  ['4300','Sales Discounts','REVENUE','DR',true,true],
+  ['5100','Cost of Goods Sold','EXPENSE','DR',true,true], ['5200','Operating Expenses (uncategorised)','EXPENSE','DR',true,true],
+  ['5210','Rent','EXPENSE','DR',false,true], ['5220','Salaries & Wages','EXPENSE','DR',false,true],
+  ['5230','Utilities','EXPENSE','DR',false,true], ['5240','Transport','EXPENSE','DR',false,true],
+  ['5250','Repairs & Maintenance','EXPENSE','DR',false,true], ['5260','Communication','EXPENSE','DR',false,true],
+  ['5270','Marketing','EXPENSE','DR',false,true], ['5280','Bank & MFS Charges','EXPENSE','DR',false,true],
+  ['5290','Miscellaneous','EXPENSE','DR',false,true],
+  ['5300','Inventory Adjustments (loss/gain)','EXPENSE','DR',true,true]
+];
+
+// ═══ SECTION: Payment methods → ledger accounts (add a 2nd bank here or in the sheet) ═══
+var DEFAULT_PAYMENT_METHODS = [
+  ['CASH','Cash','1010',true,1], ['BANK','Bank','1020',true,2],
+  ['BKASH','bKash','1030',true,3], ['NAGAD','Nagad','1040',true,4]
+];
+
+// ═══ SECTION: Expense categories (each maps to an expense account above) ═══
+var DEFAULT_EXPENSE_CATEGORIES = [
+  ['EXC-01','Rent','5210',true], ['EXC-02','Salaries & Wages','5220',true], ['EXC-03','Utilities','5230',true],
+  ['EXC-04','Transport','5240',true], ['EXC-05','Repairs & Maintenance','5250',true],
+  ['EXC-06','Communication','5260',true], ['EXC-07','Marketing','5270',true],
+  ['EXC-08','Bank & MFS Charges','5280',true], ['EXC-09','Miscellaneous','5290',true]
+];
+
+// Only a 0% category is seeded. VAT rates are never hardcoded: Admin creates them.
+var DEFAULT_TAX_CATEGORIES = [['TAX-0','No VAT',0,true]];
+
+// ID counters (NextValue). CUS starts at 2 because CUS-000001 is the Walk-in Customer.
+var DEFAULT_COUNTERS = [['USR',1],['CUS',2],['VND',1],['PRD',1],['SAL',1],['PUR',1],['INV',1],['PAY',1],
+  ['EXP',1],['ADJ',1],['JNL',1],['TXN',1],['MOV',1],['RET',1]];

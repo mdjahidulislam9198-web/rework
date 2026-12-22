@@ -1,0 +1,82 @@
+/**
+ * ═══ Customers.gs: CUSTOMER RECORDS AND BALANCES ═══
+ * CUS-000001 "Walk-in Customer" is protected: it cannot be edited or disabled and can never owe money.
+ * A customer's balance is NEVER stored by hand: it is the sum of their open invoices.
+ * CUSTOMIZE: default credit days are the DefaultCreditDaysCustomer setting.
+ */
+var WALK_IN = 'CUS-000001';
+
+// Bangladesh mobile (01XXXXXXXXX, with optional +88 / 88) or a landline-style number starting with 0.
+function normPhone_(v) {
+  var s = String(v === undefined || v === null ? '' : v).replace(/[\s-]/g, '').replace(/^(\+88|88)/, '');
+  if (!s) return '';
+  if (/^01[3-9]\d{8}$/.test(s) || /^0\d{7,10}$/.test(s)) return s;
+  throw err_('BAD_INPUT', 'Phone: use a Bangladesh number like 01712345678.');
+}
+function outstandingMap_() {
+  var alloc = allocatedByBill_('SALE'), out = {}, reg = statusMap_();
+  readAll_('Sales').forEach(function (r) { if (reg[r.TxnID] === 'POSTED') out[r.CustomerID] = (out[r.CustomerID] || 0) + Number(r.Total) - (alloc[r.SaleID] || 0); });
+  return out;
+}
+function customerView_(c, outstanding) {
+  return { customerId: c.CustomerID, name: c.Name, phone: String(c.Phone || ''), address: c.Address, creditDays: Number(c.CreditDays) || 0,
+    notes: c.Notes, isActive: isTrue_(c.IsActive), outstanding: outstanding || 0, isWalkIn: c.CustomerID === WALK_IN };
+}
+
+function Customers_list(ctx, p) {
+  var s = String(p.search || '').trim().toLowerCase(), out = outstandingMap_();
+  return readAll_('Customers').filter(function (c) {
+    if (!isTrue_(c.IsActive) && !p.includeInactive) return false;
+    return !s || String(c.Name).toLowerCase().indexOf(s) >= 0 || String(c.Phone).indexOf(s) >= 0;
+  }).map(function (c) { return customerView_(c, out[c.CustomerID]); })
+    .sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+}
+function Customers_create(ctx, p) {
+  var data = { Name: cleanText_(p.name, 2, 100, 'Name'), Phone: normPhone_(p.phone), Address: cleanText_(p.address, 0, 200, 'Address'), Notes: cleanText_(p.notes, 0, 200, 'Notes'),
+    CreditDays: wholeNumber_(p.creditDays === undefined ? Number(getSetting_('DefaultCreditDaysCustomer', 30)) : p.creditDays, 'Credit days', true) };
+  if (data.CreditDays > 365) throw err_('BAD_INPUT', 'Credit days: 0 to 365.');
+  return withLock_(function () {
+    var id = nextId_('CUS'); append_('Customers', Object.assign({ CustomerID: id, IsActive: true }, data));
+    audit_(ctx.user.Username, 'CUSTOMER_CREATED', 'Customer', id, data.Name);
+    return customerView_(findBy_('Customers', 'CustomerID', id), 0);
+  });
+}
+function Customers_update(ctx, p) {
+  return withLock_(function () {
+    var id = String(p.customerId); if (id === WALK_IN) throw err_('PROTECTED', 'The Walk-in Customer cannot be changed.');
+    var row = findRow_('Customers', 'CustomerID', id); if (!row) throw err_('NOT_FOUND', 'No such customer.');
+    var patch = {};
+    if ('name' in p) patch.Name = cleanText_(p.name, 2, 100, 'Name');
+    if ('phone' in p) patch.Phone = normPhone_(p.phone);
+    if ('address' in p) patch.Address = cleanText_(p.address, 0, 200, 'Address');
+    if ('notes' in p) patch.Notes = cleanText_(p.notes, 0, 200, 'Notes');
+    if ('creditDays' in p) { patch.CreditDays = wholeNumber_(p.creditDays, 'Credit days', true); if (patch.CreditDays > 365) throw err_('BAD_INPUT', 'Credit days: 0 to 365.'); }
+    if (Object.keys(patch).length) { update_('Customers', row, patch); audit_(ctx.user.Username, 'CUSTOMER_UPDATED', 'Customer', id, Object.keys(patch).join(',')); }
+    return customerView_(readRow_('Customers', row), outstandingMap_()[id]);
+  });
+}
+// A customer who still owes money cannot be disabled.
+function Customers_setActive(ctx, p) {
+  return withLock_(function () {
+    var id = String(p.customerId); if (id === WALK_IN) throw err_('PROTECTED', 'The Walk-in Customer cannot be disabled.');
+    var row = findRow_('Customers', 'CustomerID', id); if (!row) throw err_('NOT_FOUND', 'No such customer.');
+    var owes = outstandingMap_()[id] || 0;
+    if (p.isActive !== true && owes > 0) throw err_('HAS_BALANCE', 'This customer still owes ৳' + money2_(owes) + '.');
+    update_('Customers', row, { IsActive: p.isActive === true }); audit_(ctx.user.Username, p.isActive === true ? 'CUSTOMER_ENABLED' : 'CUSTOMER_DISABLED', 'Customer', id, '');
+    return customerView_(readRow_('Customers', row), owes);
+  });
+}
+function Customers_openBills(ctx, p) { return openBills_(String(p.customerId)); }
+
+// Profile + open invoices + recent invoices + recent receipts. (Statements and aging come in Phase 3d.)
+function Customers_get(ctx, p) {
+  var id = String(p.customerId), row = findRow_('Customers', 'CustomerID', id); if (!row) throw err_('NOT_FOUND', 'No such customer.');
+  var bills = openBills_(id), alloc = allocatedByBill_('SALE'), reg = statusMap_();
+  var sales = readAll_('Sales').filter(function (r) { return r.CustomerID === id && reg[r.TxnID] === 'POSTED'; }).slice(-50).reverse().map(function (r) {
+    return { saleId: r.SaleID, invoiceNo: r.InvoiceNo, date: String(r.Date), dueDate: String(r.DueDate), docType: r.DocType, total: Number(r.Total), paid: alloc[r.SaleID] || 0, due: Number(r.Total) - (alloc[r.SaleID] || 0) };
+  });
+  var pays = readAll_('Payments').filter(function (r) { return r.PartyType === 'CUSTOMER' && r.PartyID === id && reg[r.TxnID] === 'POSTED'; }).slice(-50).reverse().map(function (r) {
+    return { paymentId: r.PaymentID, txnId: r.TxnID, date: String(r.Date), total: Number(r.TotalAmount), initial: isTrue_(r.IsInitial), mode: r.AllocMode };
+  });
+  return { customer: customerView_(readRow_('Customers', row), bills.reduce(function (s, b) { return s + b.open; }, 0)), openBills: bills, sales: sales, payments: pays, returns: partyReturns_('SALE', id) };
+}

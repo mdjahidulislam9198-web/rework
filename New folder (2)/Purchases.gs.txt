@@ -1,0 +1,101 @@
+/**
+ * ═══ Purchases.gs: POSTING A PURCHASE ═══
+ * Buying stock is NOT an expense: it raises the Inventory asset (COGS is recognised only when goods are sold).
+ * Journal for one purchase (always balanced):
+ *   Dr Inventory (cost, before VAT)         Cr payment accounts (cash, bank, bKash, Nagad) for what was paid
+ *   Dr VAT Receivable (input VAT, if on)    Cr Accounts Payable for the unpaid part (party = vendor)
+ * Stock goes up at the NET cost, so weighted-average cost never includes recoverable VAT.
+ * Input VAT is tracked only when BOTH VatEnabled and InputVatEnabled are on; otherwise the amount entered is the cost.
+ * CUSTOMIZE: unit cost is entered per whole unit, in poisha (the screen converts from ৳).
+ */
+// Everything about a purchase, in memory (no writes). Shared by the real purchase and the quote.
+function purchaseCalc_(ctx, st, p, purchaseId) {
+  var items = p.items, vid = String(p.vendorId || '');
+  if (!Array.isArray(items) || items.length < 1 || items.length > 100) throw err_('BAD_INPUT', 'Add 1 to 100 items.');
+  var vendor = findBy_('Vendors', 'VendorID', vid);
+  if (!vendor || !isTrue_(vendor.IsActive)) throw err_('NOT_FOUND', 'Choose a vendor.');
+  var date = p.date ? validDate_(p.date, 'Date') : todayDhaka_();
+  var vatOn = isTrue_(getSetting_('VatEnabled', false)) && isTrue_(getSetting_('InputVatEnabled', false)), inclDefault = isTrue_(getSetting_('PricesIncludeVatDefault', false)), taxCats = {};
+  readAll_('TaxCategories').forEach(function (t) { if (isTrue_(t.IsActive)) taxCats[t.TaxCatID] = t; });
+  var T = { net: 0, vat: 0, gross: 0 }, itemRows = [];
+  items.forEach(function (it, i) {
+    var pr = st.product(it.productId); checkQty_(it.qty); checkMoney_(it.unitCost);
+    var basis = lineAmount_(it.qty, it.unitCost), rate = 0, incl = false, tcId = pr.taxCatId || 'TAX-0';
+    if (vatOn) {
+      var tc = taxCats[tcId]; if (!tc) throw err_('BAD_TAX', 'Tax category ' + tcId + ' of ' + pr.name + ' is missing or disabled.');
+      rate = Number(tc.RateBps) || 0; incl = pr.priceMode === 'INCLUSIVE' || (pr.priceMode !== 'EXCLUSIVE' && inclDefault);
+    }
+    var m = saleLineMoney_(basis, 0, rate, incl);                 // same tested VAT maths as sales
+    st.stockIn(it.productId, it.qty, m.netAfter, 'PURCHASE', purchaseId);
+    T.net += m.netAfter; T.vat += m.vat; T.gross += m.gross;
+    itemRows.push({ PurchaseItemID: purchaseId + '-' + (i + 1), PurchaseID: purchaseId, ProductID: it.productId, Qty: it.qty, UnitCost: it.unitCost, TaxCatID: vatOn ? tcId : '', RateBps: rate, LineNet: m.netAfter, LineVat: m.vat, LineTotal: m.gross });
+  });
+  return { vid: vid, vendor: vendor, date: date, T: T, itemRows: itemRows };
+}
+
+function Purchases_quote(ctx, p) {
+  var c = purchaseCalc_(ctx, newState_(), p, 'QUOTE');
+  return { total: c.T.gross, vatTotal: c.T.vat, netTotal: c.T.net, defaultDueDate: addDays_(c.date, Number(c.vendor.TermsDays) || 0) };
+}
+
+// p: {vendorId, supplierInvoiceNo?, date?, dueDate?, items:[{productId, qty, unitCost}], payments:[{method, amount, reference}]}
+function Purchases_create(ctx, p, req) {
+  if (!Array.isArray(p.items) || p.items.length < 1 || p.items.length > 100) throw err_('BAD_INPUT', 'Add 1 to 100 items.');
+  var supplierNo = cleanText_(p.supplierInvoiceNo, 0, 60, 'Supplier invoice number');
+  return postTxn_({ type: 'PURCHASE', requestKey: req.requestKey, user: ctx.user.Username, build: function (st) {
+    var purchaseId = nextId_('PUR'), c = purchaseCalc_(ctx, st, p, purchaseId), T = c.T, vid = c.vid, date = c.date;
+    if (supplierNo) {                                              // the same supplier bill must not be entered twice
+      var reg = statusMap_();
+      if (readAll_('Purchases').some(function (r) { return r.VendorID === vid && String(r.SupplierInvoiceNo) === supplierNo && isValid_(reg, r.TxnID) && reg[r.TxnID] !== 'REVERSED'; }))
+        throw err_('DUPLICATE', 'Supplier invoice ' + supplierNo + ' from this vendor was already entered.');
+    }
+    var pay = normalizePayLines_(p.payments, methodMap_()), due = T.gross - pay.total;
+    if (due < 0) throw err_('OVERPAYMENT', 'Paid ৳' + money2_(pay.total) + ' is more than the bill total ৳' + money2_(T.gross) + '.');
+    var dueDate = p.dueDate ? validDate_(p.dueDate, 'Due date') : addDays_(date, Number(c.vendor.TermsDays) || 0);
+    if (dueDate < date) throw err_('BAD_DATE', 'Due date cannot be before the purchase date.');
+    var payId = pay.total > 0 ? nextId_('PAY') : '', label = supplierNo || purchaseId;
+    var rows = { Purchases: [{ PurchaseID: purchaseId, DocType: 'PURCHASE', Date: date, DueDate: dueDate, VendorID: vid, SupplierInvoiceNo: supplierNo, NetTotal: T.net, VatTotal: T.vat, Total: T.gross,
+      Paid: pay.total, Due: due, PayStatus: payStatus_(T.gross, pay.total), CreatedBy: ctx.user.Username, CreatedAt: nowIso_() }], PurchaseItems: c.itemRows };
+    if (pay.total > 0) {
+      var pr_ = payRows_({ payId: payId, date: date, direction: 'OUT', partyType: 'VENDOR', partyId: vid, total: pay.total, mode: 'AUTO', isInitial: true, note: label,
+        user: ctx.user.Username, lines: pay.lines, allocs: [{ billType: 'PURCHASE', billId: purchaseId, amount: pay.total }] });
+      rows.Payments = pr_.Payments; rows.PaymentLines = pr_.PaymentLines; rows.PaymentAllocations = pr_.PaymentAllocations;
+    }
+    var lines = [{ account: '1200', debit: T.net, memo: label }, { account: '1300', debit: T.vat }].concat(accountLines_(pay.lines, 'credit'))
+      .concat([{ account: '2100', credit: due, partyType: 'VENDOR', partyId: vid, memo: label }]);
+    return { date: date, description: 'Purchase ' + label + ' from ' + c.vendor.Name, sourceType: 'PURCHASE', sourceId: purchaseId, lines: lines, rows: rows, createdBills: [{ type: 'PURCHASE', id: purchaseId }],
+      result: { purchaseId: purchaseId, supplierInvoiceNo: supplierNo, date: date, dueDate: dueDate, vendorId: vid, total: T.gross, vatTotal: T.vat, paid: pay.total, due: due, payStatus: payStatus_(T.gross, pay.total) } };
+  } });
+}
+
+// ═══ SECTION: Reading purchases ═══
+// p: {from?, to?, vendorId?, search?, limit?}
+function Purchases_list(ctx, p) {
+  var s = String(p.search || '').trim().toLowerCase(), names = {}, reg = statusMap_(), back = purchaseReturnTotals_(reg);
+  readAll_('Vendors').forEach(function (v) { names[v.VendorID] = v.Name; });
+  return readAll_('Purchases').filter(function (r) {
+    if (reg[r.TxnID] !== 'POSTED') return false;
+    if (p.from && String(r.Date) < p.from) return false; if (p.to && String(r.Date) > p.to) return false;
+    if (p.vendorId && r.VendorID !== p.vendorId) return false;
+    return !s || String(r.SupplierInvoiceNo).toLowerCase().indexOf(s) >= 0 || String(names[r.VendorID]).toLowerCase().indexOf(s) >= 0 || String(r.PurchaseID).toLowerCase().indexOf(s) >= 0;
+  }).slice(-Math.min(Number(p.limit) || 200, 500)).reverse().map(function (r) {
+    return { purchaseId: r.PurchaseID, txnId: r.TxnID, invoiceNo: String(r.SupplierInvoiceNo || r.PurchaseID), date: String(r.Date), dueDate: String(r.DueDate), vendorId: r.VendorID, vendorName: names[r.VendorID],
+      docType: r.DocType, netTotal: Number(r.NetTotal), vatTotal: Number(r.VatTotal), total: Number(r.Total), paid: Number(r.Paid) - ((back[r.PurchaseID] || {}).credit || 0), returned: (back[r.PurchaseID] || {}).total || 0, due: Number(r.Due), payStatus: r.PayStatus };
+  });
+}
+function Purchases_get(ctx, p) {
+  var row = findRow_('Purchases', 'PurchaseID', String(p.purchaseId)); if (!row) throw err_('NOT_FOUND', 'No such purchase.');
+  var h = readRow_('Purchases', row), v = findBy_('Vendors', 'VendorID', h.VendorID), m = statusMap_(), pn = {};
+  readAll_('Products').forEach(function (x) { pn[x.ProductID] = x.Name; });
+  var items = readRowsAt_('PurchaseItems', findAllRows_('PurchaseItems', 'PurchaseID', h.PurchaseID)).map(function (i) {
+    return { productId: i.ProductID, name: pn[i.ProductID] || i.ProductID, qty: Number(i.Qty), unitCost: Number(i.UnitCost), rateBps: Number(i.RateBps), lineNet: Number(i.LineNet), lineVat: Number(i.LineVat), lineTotal: Number(i.LineTotal) };
+  });
+  var pays = readRowsAt_('PaymentAllocations', findAllRows_('PaymentAllocations', 'BillID', h.PurchaseID)).filter(function (a) { return a.BillType === 'PURCHASE' && a.SourceType !== 'RETURN' && isValid_(m, a.TxnID); }).map(function (a) {
+    var pr = findBy_('Payments', 'PaymentID', a.SourceID);
+    var lines = pr ? readRowsAt_('PaymentLines', findAllRows_('PaymentLines', 'PaymentID', pr.PaymentID)).map(function (l) { return { method: l.Method, amount: Number(l.Amount), reference: l.Reference }; }) : [];
+    return { paymentId: a.SourceID, date: String(a.Date), amount: Number(a.Amount), lines: lines };
+  });
+  var x = purchaseReturnTotals_(m)[h.PurchaseID] || { total: 0, credit: 0 };
+  return { purchase: { returned: x.total, purchaseId: h.PurchaseID, docType: h.DocType, txnId: h.TxnID, status: h.Status, invoiceNo: String(h.SupplierInvoiceNo || h.PurchaseID), date: String(h.Date), dueDate: String(h.DueDate),
+    vendor: v ? { id: v.VendorID, name: v.Name, phone: String(v.Phone || '') } : null, netTotal: Number(h.NetTotal), vatTotal: Number(h.VatTotal), total: Number(h.Total), paid: Number(h.Paid) - x.credit, due: Number(h.Due), payStatus: h.PayStatus }, items: items, payments: pays, returns: purchaseReturnsOf_(h.PurchaseID, m) };
+}

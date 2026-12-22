@@ -1,0 +1,269 @@
+/**
+ * ═══ Auth.gs: LOGIN, SESSIONS, USERS ═══
+ * HOW PASSWORDS WORK:
+ *   1. The BROWSER derives a key from the password: PBKDF2-SHA256, 600,000 iterations, with the
+ *      user's own random salt. The server never sees the password itself.
+ *   2. The server stores HMAC-SHA256(PEPPER, derivedKey). The PEPPER lives in Script Properties,
+ *      never in the spreadsheet or backups, so a copied sheet cannot be attacked offline.
+ *   3. New users / resets get a ONE-TIME SETUP CODE; the user picks their password at first login.
+ * SESSIONS: random 288-bit token; only its SHA-256 hash is stored; absolute expiry (SessionHours).
+ * CUSTOMIZE: lock-out rules and session hours are in the Settings sheet.
+ */
+
+// ═══ SECTION: Crypto helpers ═══
+function pepper_() {
+  var p = props_().getProperty('PEPPER');
+  if (!p) throw err_('NOT_SETUP', 'Missing PEPPER. Run Store Setup.');
+  return p;
+}
+function hmacB64_(value) {
+  return Utilities.base64Encode(Utilities.computeHmacSha256Signature(String(value), pepper_()));
+}
+function sha256Hex_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+// Constant-time string comparison (does not stop at the first difference).
+function safeEq_(a, b) {
+  a = String(a); b = String(b);
+  if (a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+// n × 32 random hex chars (each UUIDv4 contributes ~122 random bits).
+function randHex_(n) {
+  var s = ''; for (var i = 0; i < n; i++) s += Utilities.getUuid().replace(/-/g, '');
+  return s;
+}
+// Setup code: 12 chars, unambiguous alphabet (32 symbols → no modulo bias), shown as XXXX-XXXX-XXXX.
+function genSetupCode_() {
+  var A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', h = randHex_(1), c = '';
+  for (var i = 0; i < 12; i++) c += A.charAt(parseInt(h.substr(i * 2, 2), 16) % 32);
+  return c;
+}
+function prettyCode_(c) { return c.substr(0, 4) + '-' + c.substr(4, 4) + '-' + c.substr(8, 4); }
+function normCode_(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+// ═══ SECTION: Input validation ═══
+function normUser_(s) {
+  s = String(s || '').trim().toLowerCase();
+  return /^[a-z0-9._-]{3,30}$/.test(s) ? s : '';
+}
+function checkKey_(k)  { if (!/^[A-Za-z0-9+\/]{43}=$/.test(String(k))) throw err_('BAD_INPUT', 'Invalid credential format.'); }
+function checkSalt_(s) { if (!/^[0-9a-f]{32}$/.test(String(s))) throw err_('BAD_INPUT', 'Invalid salt.'); }
+function checkIter_(n) { n = Number(n); if (!(n >= MIN_ITERATIONS && n <= 2000000 && n % 1 === 0)) throw err_('BAD_INPUT', 'Invalid iteration count.'); return n; }
+
+// ═══ SECTION: Users and sessions (cached 60 s; caches are cleared on every change) ═══
+function cache_() { return CacheService.getScriptCache(); }
+function clearUserCache_(id) { cache_().remove('U:' + id); }
+function loadUser_(id) {
+  var c = cache_().get('U:' + id);
+  if (c) return JSON.parse(c);
+  var row = findRow_('Users', 'UserID', id); if (!row) return null;
+  var u = readRow_('Users', row);
+  var slim = { UserID: u.UserID, Username: u.Username, FullName: u.FullName, Role: u.Role, IsActive: isTrue_(u.IsActive) };
+  cache_().put('U:' + id, JSON.stringify(slim), 60);
+  return slim;
+}
+// Called by the router on EVERY protected request. Throws unless token, user and expiry are all valid.
+function requireSession_(token) {
+  if (!/^[0-9a-f]{96}$/.test(String(token || ''))) throw err_('UNAUTHENTICATED', 'Please log in.');
+  var h = sha256Hex_(token), c = cache_().get('S:' + h), s;
+  if (c) { s = JSON.parse(c); }
+  else {
+    var row = findRow_('Sessions', 'TokenHash', h);
+    if (!row) throw err_('UNAUTHENTICATED', 'Please log in.');
+    var o = readRow_('Sessions', row);
+    if (isTrue_(o.IsRevoked)) throw err_('UNAUTHENTICATED', 'Please log in.');
+    s = { userId: o.UserID, exp: Date.parse(o.ExpiresAt) };
+    cache_().put('S:' + h, JSON.stringify(s), 60);
+  }
+  if (!(s.exp > Date.now())) throw err_('SESSION_EXPIRED', 'Session expired. Please log in again.');
+  var user = loadUser_(s.userId);
+  if (!user || !user.IsActive) throw err_('UNAUTHENTICATED', 'Please log in.');
+  return { user: user, sessionHash: h, expiresAt: new Date(s.exp).toISOString() };
+}
+function revokeUserSessions_(userId, exceptHash) {
+  findAllRows_('Sessions', 'UserID', userId).forEach(function (r) {
+    var o = readRow_('Sessions', r);
+    if (o.TokenHash === exceptHash || isTrue_(o.IsRevoked)) return;
+    update_('Sessions', r, { IsRevoked: true });
+    cache_().remove('S:' + o.TokenHash);
+  });
+}
+
+// ═══ SECTION: Public actions (no session needed) ═══
+// The browser needs the user's salt BEFORE it can derive the key. Unknown users get a stable fake
+// salt so attackers cannot tell which usernames exist.
+function Auth_getLoginParams(ctx, p) {
+  var u = normUser_(p.username), user = u ? findBy_('Users', 'Username', u) : null;
+  if (user && user.Salt && user.AuthHash) return { salt: String(user.Salt), iterations: Number(user.Iterations) };
+  return { salt: sha256Hex_(hmacB64_('salt:' + u)).substring(0, 32), iterations: MIN_ITERATIONS };
+}
+
+function registerFailure_(user) {
+  var n = Number(user.FailedAttempts || 0) + 1, max = Number(getSetting_('MaxFailedAttempts', 5));
+  if (n >= max) update_('Users', user._row, { FailedAttempts: 0, LockedUntil: new Date(Date.now() + Number(getSetting_('LockMinutes', 15)) * 60000).toISOString() });
+  else update_('Users', user._row, { FailedAttempts: n });
+}
+function checkLock_(user) {
+  if (user.LockedUntil && Date.parse(user.LockedUntil) > Date.now()) throw err_('ACCOUNT_LOCKED', 'Too many attempts. Try again later.');
+}
+
+function Auth_login(ctx, p) {
+  var u = normUser_(p.username); checkKey_(p.key);
+  return withLock_(function () {
+    var user = u ? findBy_('Users', 'Username', u) : null, ok = false;
+    if (user && isTrue_(user.IsActive) && user.AuthHash) {
+      checkLock_(user);
+      ok = safeEq_(hmacB64_(p.key), user.AuthHash);
+    } else { safeEq_(hmacB64_(p.key), 'dummy'); }          // equalise timing for unknown users
+    if (!ok) {
+      if (user) registerFailure_(user);
+      audit_(u || '?', 'LOGIN_FAILED', 'User', user ? user.UserID : '', '');
+      throw err_('INVALID_CREDENTIALS', 'Wrong username or password.');
+    }
+    update_('Users', user._row, { FailedAttempts: 0, LockedUntil: '' });
+    var token = randHex_(3), now = Date.now();
+    var exp = new Date(now + Number(getSetting_('SessionHours', 6)) * 3600000).toISOString();
+    append_('Sessions', { TokenHash: sha256Hex_(token), UserID: user.UserID, CreatedAt: new Date(now).toISOString(),
+      ExpiresAt: exp, IsRevoked: false, LastSeen: new Date(now).toISOString() });
+    audit_(user.Username, 'LOGIN', 'User', user.UserID, '');
+    return { token: token, expiresAt: exp,
+      user: { id: user.UserID, username: user.Username, fullName: user.FullName, role: user.Role } };
+  });
+}
+
+// First login of a new user, or after an Admin reset: setup code + the user's chosen password.
+// The browser picks a random salt and derives the key; the server just stores the keyed hash.
+function Auth_activateAccount(ctx, p) {
+  var u = normUser_(p.username); checkKey_(p.key); checkSalt_(p.salt); var iter = checkIter_(p.iterations);
+  return withLock_(function () {
+    var user = u ? findBy_('Users', 'Username', u) : null, code = normCode_(p.setupCode);
+    var valid = user && user.SetupCodeHash && Date.parse(user.SetupCodeExpires) > Date.now() && isTrue_(user.IsActive);
+    if (valid) checkLock_(user);
+    if (!valid || !safeEq_(hmacB64_(code), user.SetupCodeHash)) {
+      if (user) registerFailure_(user);
+      throw err_('INVALID_SETUP_CODE', 'Setup code is wrong or expired. Ask your Admin for a new one.');
+    }
+    update_('Users', user._row, { Salt: p.salt, Iterations: iter, AuthHash: hmacB64_(p.key), HashVersion: 1,
+      SetupCodeHash: '', SetupCodeExpires: '', FailedAttempts: 0, LockedUntil: '' });
+    clearUserCache_(user.UserID);
+    audit_(user.Username, 'ACCOUNT_ACTIVATED', 'User', user.UserID, '');
+    return { activated: true };
+  });
+}
+
+// ═══ SECTION: Actions for any logged-in user ═══
+function Auth_logout(ctx) {
+  var row = findRow_('Sessions', 'TokenHash', ctx.sessionHash);
+  if (row) update_('Sessions', row, { IsRevoked: true });
+  cache_().remove('S:' + ctx.sessionHash);
+  audit_(ctx.user.Username, 'LOGOUT', 'User', ctx.user.UserID, '');
+  return { loggedOut: true };
+}
+function Auth_me(ctx) {
+  return { id: ctx.user.UserID, username: ctx.user.Username, fullName: ctx.user.FullName, role: ctx.user.Role, expiresAt: ctx.expiresAt };
+}
+// New salt on every change. All of the user's OTHER sessions are ended.
+function Auth_changePassword(ctx, p) {
+  checkKey_(p.oldKey); checkKey_(p.newKey); checkSalt_(p.newSalt); var iter = checkIter_(p.iterations);
+  return withLock_(function () {
+    var user = findBy_('Users', 'UserID', ctx.user.UserID);
+    checkLock_(user);
+    if (!safeEq_(hmacB64_(p.oldKey), user.AuthHash)) { registerFailure_(user); throw err_('INVALID_CREDENTIALS', 'Current password is wrong.'); }
+    update_('Users', user._row, { Salt: p.newSalt, Iterations: iter, AuthHash: hmacB64_(p.newKey), HashVersion: 1, FailedAttempts: 0 });
+    revokeUserSessions_(user.UserID, ctx.sessionHash);
+    audit_(user.Username, 'PASSWORD_CHANGED', 'User', user.UserID, '');
+    return { changed: true };
+  });
+}
+
+// ═══ SECTION: Admin actions ═══
+// Used by the Admin screen AND by Setup (first admin). Caller must hold the lock.
+function createUser_(username, fullName, role, actor) {
+  var u = normUser_(username);
+  if (!u) throw err_('BAD_INPUT', 'Username: 3-30 letters, digits, . _ -');
+  if (ROLES.indexOf(role) < 0) throw err_('BAD_INPUT', 'Role must be ADMIN or STAFF.');
+  fullName = String(fullName || '').trim();
+  if (fullName.length < 2 || fullName.length > 60) throw err_('BAD_INPUT', 'Full name: 2-60 characters.');
+  if (findRow_('Users', 'Username', u)) throw err_('DUPLICATE', 'Username already exists.');
+  var id = nextId_('USR'), code = genSetupCode_();
+  append_('Users', { UserID: id, Username: u, FullName: fullName, Role: role, Salt: '', Iterations: '', AuthHash: '',
+    HashVersion: '', SetupCodeHash: hmacB64_(code), SetupCodeExpires: new Date(Date.now() + 86400000).toISOString(),
+    IsActive: true, FailedAttempts: 0, LockedUntil: '', CreatedAt: nowIso_() });
+  audit_(actor, 'USER_CREATED', 'User', id, u + ' / ' + role);
+  return { userId: id, username: u, setupCode: prettyCode_(code), expiresHours: 24 };
+}
+function Auth_createUser(ctx, p) { return withLock_(function () { return createUser_(p.username, p.fullName, p.role, ctx.user.Username); }); }
+
+function Auth_listUsers() {
+  return readAll_('Users').map(function (u) {
+    return { id: u.UserID, username: u.Username, fullName: u.FullName, role: u.Role, isActive: isTrue_(u.IsActive),
+      activated: !!u.AuthHash, locked: !!(u.LockedUntil && Date.parse(u.LockedUntil) > Date.now()) };
+  });
+}
+// New one-time code; the old password stops working and all the user's sessions end.
+function Auth_resetSetupCode(ctx, p) {
+  return withLock_(function () {
+    var user = findBy_('Users', 'UserID', p.userId); if (!user) throw err_('NOT_FOUND', 'No such user.');
+    var code = genSetupCode_();
+    update_('Users', user._row, { AuthHash: '', Salt: '', SetupCodeHash: hmacB64_(code),
+      SetupCodeExpires: new Date(Date.now() + 86400000).toISOString(), FailedAttempts: 0, LockedUntil: '' });
+    revokeUserSessions_(user.UserID, null); clearUserCache_(user.UserID);
+    audit_(ctx.user.Username, 'USER_RESET', 'User', user.UserID, '');
+    return { setupCode: prettyCode_(code), expiresHours: 24 };
+  });
+}
+// Deactivating takes effect immediately (cache cleared, sessions revoked). Last active Admin is protected.
+function Auth_setUserActive(ctx, p) {
+  return withLock_(function () {
+    var user = findBy_('Users', 'UserID', p.userId); if (!user) throw err_('NOT_FOUND', 'No such user.');
+    var active = p.isActive === true;
+    if (!active) {
+      var admins = readAll_('Users').filter(function (x) { return x.Role === 'ADMIN' && isTrue_(x.IsActive) && x.UserID !== user.UserID; });
+      if (user.Role === 'ADMIN' && admins.length === 0) throw err_('LAST_ADMIN', 'Cannot deactivate the last active Admin.');
+    }
+    update_('Users', user._row, { IsActive: active });
+    if (!active) revokeUserSessions_(user.UserID, null);
+    clearUserCache_(user.UserID);
+    audit_(ctx.user.Username, active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED', 'User', user.UserID, '');
+    return { userId: user.UserID, isActive: active };
+  });
+}
+
+// ═══ SECTION: Settings actions ═══
+// Values come back with proper types (true/false, numbers), never the text "FALSE".
+function Settings_get() {
+  var o = {};
+  readAll_('Settings').forEach(function (r) {
+    o[r.Key] = BOOL_SETTINGS.indexOf(r.Key) >= 0 ? isTrue_(r.Value) : NUM_SETTINGS.indexOf(r.Key) >= 0 ? Number(r.Value) : r.Value;
+  });
+  return o;
+}
+function checkSetting_(k, v) {
+  if (BOOL_SETTINGS.indexOf(k) >= 0 && typeof v !== 'boolean') throw err_('BAD_INPUT', k + ' must be true or false.');
+  if (NUM_SETTINGS.indexOf(k) >= 0 && !(typeof v === 'number' && v >= 0 && v <= 3650 && v % 1 === 0)) throw err_('BAD_INPUT', k + ' must be a whole number from 0 to 3650.');
+  if (k === 'AgingBuckets') {
+    var a = String(v).split(',').map(Number);
+    if (!/^\d+(,\d+){0,5}$/.test(String(v)) || a.some(function (x, i) { return i > 0 && x <= a[i - 1]; })) throw err_('BAD_INPUT', 'AgingBuckets: ascending numbers like 30,60,90.');
+  }
+  if (k === 'InvoicePrefix' && !/^[A-Za-z0-9]{1,10}$/.test(String(v))) throw err_('BAD_INPUT', 'Invoice prefix: 1 to 10 letters or digits.');
+  if (k === 'LogoFileId' && v !== '' && !/^[A-Za-z0-9_-]{10,100}$/.test(String(v))) throw err_('BAD_INPUT', 'That does not look like a Drive file id.');
+  if (typeof v === 'string' && v.length > 200) throw err_('BAD_INPUT', k + ' is too long.');
+}
+function Settings_update(ctx, p) {
+  return withLock_(function () {
+    var changed = [];
+    Object.keys(p.values || {}).forEach(function (k) {
+      if (EDITABLE_SETTINGS.indexOf(k) < 0) throw err_('BAD_INPUT', 'Setting cannot be changed: ' + k);
+      var row = findRow_('Settings', 'Key', k);
+      checkSetting_(k, p.values[k]);
+      if (row) update_('Settings', row, { Value: p.values[k] }); else append_('Settings', { Key: k, Value: p.values[k] });   // a setting added after first setup is created on first save
+      changed.push(k);
+    });
+    audit_(ctx.user.Username, 'SETTINGS_CHANGED', 'Settings', '', changed.join(','));
+    return { changed: changed };
+  });
+}

@@ -1,0 +1,62 @@
+/**
+ * ═══ Money.gs: INTEGER MONEY, QUANTITY AND VAT MATHS ═══
+ * RULES:  Money = integer POISHA (1 BDT = 100 poisha). Quantity = integer THOUSANDTHS (1.5 m = 1500).
+ *         Every multiply-then-divide goes through mulDiv_ (exact decimal arithmetic, no BigInt), so nothing is
+ *         lost to floating point or to the 9×10^15 safe-integer limit. Rounding is HALF-UP (half away from zero for negatives).
+ * CUSTOMIZE: change the rounding rule only in mulDiv_ (the line marked half-up). MAX_MONEY / MAX_QTY are sanity limits.
+ */
+var MAX_MONEY = 100000000000000;     // 1e14 poisha = BDT 1,000,000,000,000
+var MAX_QTY   = 1000000000000;       // 1e12 thousandths = 1,000,000,000 units
+
+// Exact round(a × b ÷ c) WITHOUT BigInt (the Apps Script editor cannot parse BigInt literals).
+// Method: multiply into a decimal string (base-10,000 limbs), then long-divide it digit by digit.
+// Every step stays below 2^53, so the result is exact. Rounding: half-up (half away from zero for negatives).
+function limbs_(n) { var r = []; while (n > 0) { r.push(n % 10000); n = Math.floor(n / 10000); } return r.length ? r : [0]; }
+function decimalProduct_(a, b) {
+  var x = limbs_(a), y = limbs_(b), r = [], i, j, k;
+  for (k = 0; k < x.length + y.length; k++) r.push(0);
+  for (i = 0; i < x.length; i++) for (j = 0; j < y.length; j++) r[i + j] += x[i] * y[j];
+  var carry = 0, s = '';
+  for (k = 0; k < r.length; k++) { var v = r[k] + carry; r[k] = v % 10000; carry = Math.floor(v / 10000); }
+  for (k = r.length - 1; k >= 0; k--) s += ('0000' + r[k]).slice(-4);
+  return s.replace(/^0+(?=\d)/, '');
+}
+function mulDiv_(a, b, c) {
+  [a, b, c].forEach(function (x) {
+    if (typeof x !== 'number' || !isFinite(x) || Math.floor(x) !== x || Math.abs(x) > 9007199254740991) throw err_('BAD_AMOUNT', 'Not a whole number: ' + x);
+  });
+  if (c === 0) throw err_('DIV_ZERO', 'Division by zero.');
+  var neg = ((a < 0) !== (b < 0)) !== (c < 0);
+  a = Math.abs(a); b = Math.abs(b); c = Math.abs(c);
+  if (c > 900000000000000) throw err_('OVERFLOW', 'Divisor too large.');   // keeps rem*10+digit below 2^53
+  var digits = decimalProduct_(a, b), rem = 0, q = '';
+  for (var i = 0; i < digits.length; i++) {
+    rem = rem * 10 + (digits.charCodeAt(i) - 48);
+    var d = Math.floor(rem / c);
+    while (d * c > rem) d--;
+    while ((d + 1) * c <= rem) d++;
+    rem -= d * c; q += d;
+  }
+  q = q.replace(/^0+(?=\d)/, '');
+  if (q.length > 16 || (q.length === 16 && q > '9007199254740991')) throw err_('OVERFLOW', 'Amount too large.');
+  var n = Number(q);
+  if (2 * rem >= c) n += 1;                                              // half-up
+  return neg && n !== 0 ? -n : n;
+}
+
+function checkMoney_(n) { if (typeof n !== 'number' || n % 1 !== 0 || n < 0 || n > MAX_MONEY) throw err_('BAD_AMOUNT', 'Invalid amount: ' + n); }
+function checkQty_(n)   { if (typeof n !== 'number' || n % 1 !== 0 || n <= 0 || n > MAX_QTY)   throw err_('BAD_QTY', 'Invalid quantity: ' + n); }
+
+// Line total: quantity (thousandths) × unit price (poisha per whole unit).
+function lineAmount_(qtyMilli, unitPrice) { return mulDiv_(qtyMilli, unitPrice, 1000); }
+
+// Weighted-average COGS: share of the product's TOTAL stock value. Selling everything returns the exact
+// remaining value, so no rounding residue is ever left behind.
+function cogs_(value, qtyOnHand, qtySold) {
+  if (qtySold > qtyOnHand) throw err_('INSUFFICIENT_STOCK', 'Sold more than on hand.');
+  return qtySold === qtyOnHand ? value : mulDiv_(value, qtySold, qtyOnHand);
+}
+
+// VAT. Rates are basis points (1500 = 15%). Net + VAT always equals gross exactly.
+function vatExclusive_(net, rateBps)  { var vat = mulDiv_(net, rateBps, 10000);  return { net: net, vat: vat, gross: net + vat }; }
+function vatInclusive_(gross, rateBps) { var net = mulDiv_(gross, 10000, 10000 + rateBps); return { net: net, vat: gross - net, gross: gross }; }

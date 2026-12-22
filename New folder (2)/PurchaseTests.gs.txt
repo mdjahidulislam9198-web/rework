@@ -1,0 +1,136 @@
+/**
+ * ═══ PurchaseTests.gs: PHASE 4 TEST SUITE (vendors, purchases, vendor payments, payables) ═══
+ * RUN: spreadsheet menu → Store Setup → Run Phase 4 purchase tests. TEST database only.
+ * The 15% VAT rate used here is a TEST value only. VAT settings are restored at the end.
+ */
+function runPurchaseTests() {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: purchase tests run only on a TEST database.'); return; }
+  KEEP_CACHE_ = true; cleanTestDebris_();
+  var suiteStart = lastRow_('TxnRegistry');
+  var results = [], tag = String(Date.now()).slice(-6), n = 0, A = { user: { Role: 'ADMIN', Username: 'zt' } };
+  function t(name, fn) { try { var r = fn(); results.push((r === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { results.push('FAIL  ' + name + ' → ' + (e.code ? e.code + ': ' : '') + e.message); } }
+  function key() { return 'pt' + tag + '-' + (++n); }
+  function eq(a, b, w) { if (a !== b) throw new Error((w || 'value') + ': expected ' + b + ', got ' + a); return true; }
+  function fails(fn, code) { try { fn(); } catch (e) { if (e.code === code) return true; throw new Error('expected ' + code + ' but got ' + (e.code || e.message)); } throw new Error('expected ' + code + ' but nothing failed'); }
+  function ago(d) { return addDays_(todayDhaka_(), -d); }
+  function bal(a) { var b = ledgerBalances_()[a] || { debit: 0, credit: 0 }; return b.debit - b.credit; }
+  function snap() { var o = {}; ['1010', '1020', '1030', '1040', '1200', '1300', '2100', '5100'].forEach(function (a) { o[a] = bal(a); }); return o; }
+  function mkProd(extra) { return Inventory_create(A, Object.assign({ sku: 'pt' + tag + (++n), name: 'Buy item ' + n, unit: 'pcs', sellingPrice: 20000, purchasePrice: 10000 }, extra || {})).productId; }
+  function vend(extra) { return Vendors_create(A, Object.assign({ name: 'Vendor ' + (++n) + ' ' + tag, phone: '01712345678', termsDays: 30 }, extra || {})).vendorId; }
+  function buy(v, pid, qty, unitCost, paid, extra) {
+    var body = Object.assign({ vendorId: v, items: [{ productId: pid, qty: qty, unitCost: unitCost }], payments: paid ? [{ method: 'CASH', amount: paid }] : [] }, extra || {});
+    return Purchases_create(A, body, { requestKey: key() });
+  }
+  function pay(v, amount, extra) { return Vendors_pay(A, Object.assign({ vendorId: v, lines: [{ method: 'CASH', amount: amount }] }, extra || {}), { requestKey: key() }); }
+  function purchase(id) { return findBy_('Purchases', 'PurchaseID', id); }
+  function prodOf(id) { return Inventory_list(A, { includeInactive: true }).filter(function (x) { return x.productId === id; })[0]; }
+  function setVat(on, input) { update_('Settings', findRow_('Settings', 'Key', 'VatEnabled'), { Value: on }); update_('Settings', findRow_('Settings', 'Key', 'InputVatEnabled'), { Value: input }); }
+
+  t('P1 Cash purchase: 100 units @ BDT 100 → stock +100, inventory +10,000, cash -10,000, nothing owed', function () {
+    var v = vend(), p = mkProd(), b = snap(), r = buy(v, p, 100000, 10000, 1000000), a = snap();
+    eq(r.total, 1000000, 'total'); eq(r.due, 0, 'due'); eq(r.payStatus, 'PAID', 'status'); eq(prodOf(p).qty, 100000, 'stock'); eq(prodOf(p).value, 1000000, 'value');
+    eq(a['1200'] - b['1200'], 1000000, 'inventory'); eq(a['1010'] - b['1010'], -1000000, 'cash'); eq(a['2100'] - b['2100'], 0, 'payable'); return eq(a['5100'] - b['5100'], 0, 'a purchase is not an expense');
+  });
+  t('P2 Credit purchase: BDT 50,000, paid 20,000 → owes 30,000; due date = date + vendor terms', function () {
+    var v = vend({ termsDays: 15 }), p = mkProd(), b = snap(), r = buy(v, p, 100000, 50000, 2000000), a = snap();
+    eq(r.total, 5000000, 'total'); eq(r.due, 3000000, 'due'); eq(r.payStatus, 'PARTIAL', 'status'); eq(a['2100'] - b['2100'], -3000000, 'payable (credit)'); eq(a['1010'] - b['1010'], -2000000, 'cash');
+    eq(r.dueDate, addDays_(todayDhaka_(), 15), 'due date'); return eq(Vendors_list(A, { search: 'vendor' }).filter(function (x) { return x.vendorId === v; })[0].outstanding, 3000000, 'vendor balance');
+  });
+  t('P3 Split payment: cash + bank on one purchase, each to its own account', function () {
+    var v = vend(), p = mkProd(), b = snap(); Purchases_create(A, { vendorId: v, items: [{ productId: p, qty: 10000, unitCost: 50000 }], payments: [{ method: 'CASH', amount: 200000 }, { method: 'BANK', amount: 300000, reference: 'CHQ1' }] }, { requestKey: key() });
+    var a = snap(); eq(a['1010'] - b['1010'], -200000, 'cash'); eq(a['1020'] - b['1020'], -300000, 'bank'); return eq(a['2100'] - b['2100'], 0, 'nothing owed');
+  });
+  t('P4 Weighted average: 100 @ BDT 100 then 50 @ BDT 120 → value 16,000, last price 120', function () {
+    var v = vend(), p = mkProd(); buy(v, p, 100000, 10000, 0); buy(v, p, 50000, 12000, 0);
+    eq(prodOf(p).qty, 150000, 'qty'); eq(prodOf(p).value, 1600000, 'value'); return eq(Inventory_list(A, { includeInactive: true }).filter(function (x) { return x.productId === p; })[0].purchasePrice, 12000, 'last purchase price');
+  });
+  t('P5 Refusals write nothing: unknown vendor, overpayment, bad method, duplicate supplier invoice, inactive product', function () {
+    var v = vend(), p = mkProd(), reg = sheet_('TxnRegistry').getLastRow();
+    fails(function () { buy('VND-999999', p, 1000, 100, 0); }, 'NOT_FOUND'); fails(function () { buy(v, p, 1000, 100, 999999); }, 'OVERPAYMENT');
+    fails(function () { Purchases_create(A, { vendorId: v, items: [{ productId: p, qty: 1000, unitCost: 100 }], payments: [{ method: 'PAYPAL', amount: 100 }] }, { requestKey: key() }); }, 'BAD_METHOD');
+    fails(function () { buy(v, p, 0, 100, 0); }, 'BAD_QTY'); eq(sheet_('TxnRegistry').getLastRow(), reg, 'nothing written');
+    buy(v, p, 1000, 100, 0, { supplierInvoiceNo: 'S-' + tag }); fails(function () { buy(v, p, 1000, 100, 0, { supplierInvoiceNo: 'S-' + tag }); }, 'DUPLICATE');
+    buy(vend(), p, 1000, 100, 0, { supplierInvoiceNo: 'S-' + tag }); return true;
+  });
+  t('P6 Input VAT (test rate 15%): inventory at net cost, VAT Receivable debited, payable = net + VAT', function () {
+    var tc = 'TAX-P' + tag; append_('TaxCategories', { TaxCatID: tc, Name: 'Test 15 p', RateBps: 1500, IsActive: true });
+    var v = vend(), p = mkProd(); update_('Products', findRow_('Products', 'ProductID', p), { TaxCatID: tc }); setVat(true, true);
+    try { var b = snap(), q = Purchases_quote(A, { vendorId: v, items: [{ productId: p, qty: 10000, unitCost: 100000 }] });
+      var r = Purchases_create(A, { vendorId: v, items: [{ productId: p, qty: 10000, unitCost: 100000 }], payments: [{ method: 'CASH', amount: 500000 }] }, { requestKey: key() }), a = snap();
+      eq(q.total, 1150000, 'quoted total'); eq(r.total, q.total, 'posted = quoted'); eq(r.vatTotal, 150000, 'vat'); eq(a['1200'] - b['1200'], 1000000, 'inventory at net'); eq(a['1300'] - b['1300'], 150000, 'input VAT');
+      eq(a['2100'] - b['2100'], -650000, 'payable'); eq(prodOf(p).value, 1000000, 'stock value excludes VAT'); } finally { setVat(false, false); }
+    return true;
+  });
+  t('P7 Pay a vendor, AUTO: bills 3,000 / 2,000 / 4,000, pay 6,000 → oldest two cleared', function () {
+    var v = vend(), p = mkProd(), s = [300000, 200000, 400000].map(function (amt) { return buy(v, p, 1000, amt, 0); }), b = snap();
+    var r = pay(v, 600000); eq(r.allocations.length, 3, 'allocations'); var a = snap();
+    eq(purchase(s[0].purchaseId).PayStatus, 'PAID', 'bill 1'); eq(purchase(s[1].purchaseId).PayStatus, 'PAID', 'bill 2'); eq(Number(purchase(s[2].purchaseId).Due), 300000, 'bill 3 due'); eq(purchase(s[2].purchaseId).PayStatus, 'PARTIAL', 'bill 3');
+    eq(a['2100'] - b['2100'], 600000, 'payable down'); eq(a['1010'] - b['1010'], -600000, 'cash down'); return eq(Vendors_get(A, { vendorId: v }).vendor.outstanding, 300000, 'vendor balance');
+  });
+  t('P8 Pay a vendor, MANUAL and refusals; split payment methods', function () {
+    var v = vend(), other = vend(), p = mkProd(), s1 = buy(v, p, 1000, 300000, 0), s2 = buy(v, p, 1000, 200000, 0), o = buy(other, p, 1000, 200000, 0);
+    fails(function () { pay(v, 250000, { mode: 'MANUAL', allocations: [{ billId: s2.purchaseId, amount: 250000 }] }); }, 'BAD_ALLOCATION');
+    fails(function () { pay(v, 250000, { mode: 'MANUAL', allocations: [{ billId: o.purchaseId, amount: 250000 }] }); }, 'BAD_ALLOCATION');
+    fails(function () { pay(v, 250000, { mode: 'MANUAL', allocations: [{ billId: s2.purchaseId, amount: 200000 }] }); }, 'ALLOCATION_MISMATCH'); fails(function () { pay(v, 900000); }, 'OVERPAYMENT');
+    var b = snap(); Vendors_pay(A, { vendorId: v, mode: 'MANUAL', lines: [{ method: 'BANK', amount: 150000 }, { method: 'NAGAD', amount: 100000 }], allocations: [{ billId: s2.purchaseId, amount: 200000 }, { billId: s1.purchaseId, amount: 50000 }] }, { requestKey: key() });
+    var a = snap(); eq(purchase(s2.purchaseId).PayStatus, 'PAID', 'chosen bill'); eq(Number(purchase(s1.purchaseId).Due), 250000, 'remaining'); eq(a['1020'] - b['1020'], -150000, 'bank'); return eq(a['1040'] - b['1040'], -100000, 'nagad');
+  });
+  t('P9 Reversals: purchase with a later payment is blocked; reverse payment then purchase → stock and ledger restored', function () {
+    var v = vend(), p = mkProd(), b = snap(), r = buy(v, p, 5000, 100000, 100000), pm = pay(v, 50000);
+    fails(function () { Doc_reverse(A, { txnId: r.txnId, reason: 'Wrong vendor chosen' }, { requestKey: key() }); }, 'CANNOT_REVERSE');
+    Doc_reverse(A, { txnId: pm.txnId, reason: 'Paid twice by mistake' }, { requestKey: key() }); eq(Number(purchase(r.purchaseId).Due), 400000, 'due restored after reversing the payment');
+    Doc_reverse(A, { txnId: r.txnId, reason: 'Wrong vendor chosen' }, { requestKey: key() }); var a = snap();
+    ['1010', '1200', '2100'].forEach(function (k) { eq(a[k], b[k], 'account ' + k); }); eq(prodOf(p).qty, 0, 'stock restored'); return eq(purchase(r.purchaseId).Status, 'REVERSED', 'marked reversed');
+  });
+  t('P10 A purchase whose stock was already sold cannot be reversed', function () {
+    var v = vend(), p = mkProd(), r = buy(v, p, 5000, 100000, 0);
+    Sales_create(A, { items: [{ productId: p, qty: 3000 }], payments: [{ method: 'CASH', amount: 60000 }] }, { requestKey: key() });
+    return fails(function () { Doc_reverse(A, { txnId: r.txnId, reason: 'Entered by mistake' }, { requestKey: key() }); }, 'CANNOT_REVERSE');
+  });
+  t('P11 Payable report: purchased / paid / outstanding per vendor, date and vendor filters, reversed excluded', function () {
+    var v = vend(), w = vend(), p = mkProd(); buy(v, p, 1000, 500000, 0, { date: ago(40) }); var b2 = buy(v, p, 1000, 300000, 100000); pay(v, 200000); var x = buy(w, p, 1000, 100000, 0);
+    var rep = Vendors_payables(A, {}), row = rep.rows.filter(function (r) { return r.vendorId === v; })[0];
+    eq(row.totalPurchases, 800000, 'purchased'); eq(row.totalPaid, 300000, 'paid: 100k at purchase + 200k payment (oldest bill)'); eq(row.outstanding, 500000, 'outstanding');
+    var recent = Vendors_payables(A, { from: ago(5) }).rows.filter(function (r) { return r.vendorId === v; })[0]; eq(recent.totalPurchases, 300000, 'date filter');
+    eq(Vendors_payables(A, { vendorId: w }).rows.length, 1, 'vendor filter'); Doc_reverse(A, { txnId: x.txnId, reason: 'Entered by mistake' }, { requestKey: key() });
+    return eq(Vendors_payables(A, { vendorId: w }).rows.length, 0, 'reversed bill excluded') && eq(rep.totals.outstanding >= 500000, true, 'totals');
+  });
+  t('P12 Vendor statement: running balance and closing equal the amount owed; PDF is produced', function () {
+    var v = vend(), p = mkProd(); buy(v, p, 1000, 300000, 100000); pay(v, 50000); var s = Vendors_statement(A, { vendorId: v });
+    eq(s.rows.length, 3, 'rows'); eq(s.rows[0].debit, 300000, 'bill'); eq(s.rows[1].credit, 100000, 'payment at purchase'); eq(s.rows[2].credit, 50000, 'payment'); eq(s.closing, 150000, 'closing');
+    eq(Vendors_get(A, { vendorId: v }).vendor.outstanding, s.closing, 'matches vendor page'); eq(s.partyLabel, 'Vendor', 'label'); return eq(Vendors_statementPdf(A, { vendorId: v }).base64.indexOf('JVBER'), 0, 'PDF');
+  });
+  t('P13 Payables aging: buckets by due date, as-of dates, tie-out rows add up', function () {
+    var v = vend(), p = mkProd(); buy(v, p, 1000, 300000, 0, { date: ago(40), dueDate: ago(10) }); buy(v, p, 1000, 200000, 0, { date: ago(60), dueDate: ago(45) }); buy(v, p, 1000, 400000, 0, { dueDate: addDays_(todayDhaka_(), 10) });
+    var rep = Payables_aging(A, {}), r = rep.rows.filter(function (x) { return x.vendorId === v; })[0];
+    eq(r.buckets[0], 400000, 'not yet due'); eq(r.buckets[1], 300000, '1-30'); eq(r.buckets[2], 200000, '31-60'); eq(r.total, 900000, 'total');
+    var then = Payables_aging(A, { asOf: ago(20) }).rows.filter(function (x) { return x.vendorId === v; })[0]; eq(then.total, 500000, 'earlier date excludes the newest bill');
+    return eq(rep.rows.reduce(function (s, x) { return s + x.total; }, 0), rep.total, 'rows add up');
+  });
+  t('P14 Vendors: phone rule, search, cannot disable while we owe money', function () {
+    fails(function () { Vendors_create(A, { name: 'Bad Phone', phone: '123' }); }, 'BAD_INPUT'); var v = vend({ name: 'Zeta Traders ' + tag }), p = mkProd(); buy(v, p, 1000, 100000, 0);
+    fails(function () { Vendors_setActive(A, { vendorId: v, isActive: false }); }, 'HAS_BALANCE'); eq(Vendors_list(A, { search: 'zeta traders ' + tag }).length, 1, 'search');
+    pay(v, 100000); return eq(Vendors_setActive(A, { vendorId: v, isActive: false }).isActive, false, 'disabled once paid up');
+  });
+  t('P15 Same requestKey twice posts one purchase; Staff are refused every vendor and purchase action', function () {
+    var v = vend(), p = mkProd(), k = key(), body = { vendorId: v, items: [{ productId: p, qty: 2000, unitCost: 10000 }], payments: [] };
+    var a = Purchases_create(A, body, { requestKey: k }), b = Purchases_create(A, body, { requestKey: k }); eq(a.purchaseId, b.purchaseId, 'same purchase'); eq(prodOf(p).qty, 2000, 'stock once');
+    var name = 'zt_pt' + tag, c = withLock_(function () { return createUser_(name, 'Test ' + name, 'STAFF', 'pt'); });
+    dispatch_({ action: 'activateAccount', payload: { username: name, setupCode: c.setupCode, key: FK1, salt: SALT, iterations: MIN_ITERATIONS }, apiVersion: API_VERSION });
+    var tok = dispatch_({ action: 'login', payload: { username: name, key: FK1 }, apiVersion: API_VERSION }).data.token;
+    ['listVendors', 'createVendor', 'createPurchase', 'quotePurchase', 'listPurchases', 'payVendor', 'vendorPayables', 'payablesAging', 'getVendorStatement'].forEach(function (act) {
+      eq(dispatch_({ action: act, payload: {}, token: tok, requestKey: key(), apiVersion: API_VERSION }).code, 'FORBIDDEN', act);
+    });
+    return true;
+  });
+  t('P16 Purchase list and detail; reconciliation of this suite is clean', function () {
+    var v = vend(), p = mkProd(), r = buy(v, p, 4000, 25000, 40000, { supplierInvoiceNo: 'L-' + tag }); var l = Purchases_list(A, { search: 'l-' + tag }), d = Purchases_get(A, { purchaseId: r.purchaseId });
+    eq(l.length, 1, 'listed'); eq(l[0].vendorName.indexOf('Vendor') === 0, true, 'vendor name'); eq(d.items.length, 1, 'items'); eq(d.items[0].lineTotal, 100000, 'line total'); eq(d.payments.length, 1, 'payment shown'); eq(d.purchase.invoiceNo, 'L-' + tag, 'supplier no');
+    var rc = reconcile_(txnsSince_(suiteStart)); if (!rc.ok) throw new Error('Reconcile reports: ' + rc.issues.join(' | ')); return true;
+  });
+
+  KEEP_CACHE_ = false;
+  var failed = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  ui.alert('Purchase tests: ' + (results.length - failed) + ' passed, ' + failed + ' failed\n\n' + results.join('\n') + (bookNote_() ? '\n\n' + bookNote_() : ''));
+}

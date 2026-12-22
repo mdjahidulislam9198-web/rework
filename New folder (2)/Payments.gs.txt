@@ -1,0 +1,113 @@
+/**
+ * ═══ Payments.gs: SPLIT PAYMENTS, OPEN BILLS, ALLOCATION, CUSTOMER RECEIPTS ═══
+ * A payment can use several methods (cash + bKash …). Each method posts to its OWN account
+ * (PaymentMethods sheet → account code). A payment is always fully allocated to specific bills:
+ * AUTO = oldest bill first; MANUAL = the user chooses bills and amounts. Overpayment is refused.
+ * CUSTOMIZE: add a payment method (e.g. a second bank) as a row in the PaymentMethods sheet; no code change.
+ */
+function money2_(poisha) { return (poisha / 100).toFixed(2); }
+
+// Active payment methods for the screens (code + label), in display order.
+function Payments_methods() {
+  return readAll_('PaymentMethods').filter(function (r) { return isTrue_(r.IsActive); })
+    .sort(function (a, b) { return Number(a.SortOrder) - Number(b.SortOrder); }).map(function (r) { return { code: String(r.Code), label: r.Label }; });
+}
+
+// ═══ SECTION: Payment methods and split lines ═══
+function methodMap_() {
+  var m = {}; readAll_('PaymentMethods').forEach(function (r) { if (isTrue_(r.IsActive)) m[String(r.Code)] = r; }); return m;
+}
+// lines: [{method, amount, reference}] → validated lines + total
+function normalizePayLines_(lines, methods) {
+  var out = [], total = 0; lines = lines || [];
+  if (!Array.isArray(lines) || lines.length > 10) throw err_('BAD_INPUT', 'At most 10 payment lines.');
+  lines.forEach(function (l) {
+    var m = methods[String(l.method)];
+    if (!m) throw err_('BAD_METHOD', 'Unknown or inactive payment method: ' + l.method);
+    checkMoney_(l.amount);
+    if (l.amount <= 0) throw err_('BAD_INPUT', 'Payment amounts must be above zero.');
+    out.push({ method: String(m.Code), account: String(m.AccountCode), amount: l.amount, reference: cleanText_(l.reference, 0, 60, 'Reference') });
+    total += l.amount;
+  });
+  return { lines: out, total: total };
+}
+// One journal line per ledger account (two bKash lines become one bKash debit).
+function accountLines_(payLines, side) {
+  var sums = {}, order = [];
+  payLines.forEach(function (l) { if (!(l.account in sums)) { sums[l.account] = 0; order.push(l.account); } sums[l.account] += l.amount; });
+  return order.map(function (a) { var o = { account: a, memo: 'Payment' }; o[side] = sums[a]; return o; });
+}
+
+// ═══ SECTION: Open bills ═══
+function allocatedByBill_(billType) {
+  var m = statusMap_(), s = {};
+  readAll_('PaymentAllocations').forEach(function (a) {
+    if (a.BillType === billType && isValid_(m, a.TxnID)) s[a.BillID] = (s[a.BillID] || 0) + Number(a.Amount);
+  });
+  return s;
+}
+// A customer's unpaid sales invoices (including opening invoices), oldest first.
+function openBills_(customerId) {
+  var alloc = allocatedByBill_('SALE'), reg = statusMap_();
+  return readAll_('Sales').filter(function (r) { return r.CustomerID === customerId && reg[r.TxnID] === 'POSTED'; })
+    .map(function (r) { var total = Number(r.Total); return { billId: r.SaleID, invoiceNo: r.InvoiceNo, date: String(r.Date), dueDate: String(r.DueDate), docType: r.DocType, total: total, paid: alloc[r.SaleID] || 0, open: total - (alloc[r.SaleID] || 0) }; })
+    .filter(function (b) { return b.open > 0; })
+    .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.billId < b.billId ? -1 : 1; });
+}
+function autoAllocate_(bills, amount) {
+  var left = amount, out = [];
+  bills.forEach(function (b) { if (left <= 0) return; var x = Math.min(left, b.open); out.push({ billId: b.billId, invoiceNo: b.invoiceNo, amount: x }); left -= x; });
+  return out;
+}
+function manualAllocate_(bills, wanted, total, who) {
+  who = who || 'customer';
+  var byId = {}, seen = {}, sum = 0, out = [];
+  bills.forEach(function (b) { byId[b.billId] = b; });
+  if (!Array.isArray(wanted) || !wanted.length) throw err_('BAD_INPUT', 'Choose the bills to pay.');
+  wanted.forEach(function (w) {
+    var b = byId[w.billId];
+    if (!b) throw err_('BAD_ALLOCATION', 'Bill ' + w.billId + ' is not an open bill of this ' + who + '.');
+    if (seen[w.billId]) throw err_('BAD_ALLOCATION', 'A bill appears twice.'); seen[w.billId] = 1;
+    checkMoney_(w.amount);
+    if (w.amount <= 0) throw err_('BAD_ALLOCATION', 'Allocation amounts must be above zero.');
+    if (w.amount > b.open) throw err_('BAD_ALLOCATION', 'Bill ' + b.invoiceNo + ' has only ৳' + money2_(b.open) + ' outstanding.');
+    sum += w.amount; out.push({ billId: b.billId, invoiceNo: b.invoiceNo, amount: w.amount });
+  });
+  if (sum !== total) throw err_('ALLOCATION_MISMATCH', 'Allocated ৳' + money2_(sum) + ' but the payment is ৳' + money2_(total) + '.');
+  return out;
+}
+
+// ═══ SECTION: Payment rows (used by sales for the initial payment and by receipts) ═══
+function payRows_(o) {   // {payId, date, direction, partyType, partyId, total, mode, isInitial, note, user, lines, allocs:[{billType,billId,amount}]}
+  return {
+    Payments: [{ PaymentID: o.payId, Date: o.date, Direction: o.direction, PartyType: o.partyType, PartyID: o.partyId, TotalAmount: o.total,
+      AllocMode: o.mode, IsInitial: !!o.isInitial, Note: o.note || '', CreatedBy: o.user, CreatedAt: nowIso_() }],
+    PaymentLines: o.lines.map(function (l, i) { return { LineID: o.payId + '-L' + (i + 1), PaymentID: o.payId, Method: l.method, Amount: l.amount, Reference: l.reference }; }),
+    PaymentAllocations: o.allocs.map(function (a, i) { return { AllocID: 'AL-' + o.payId + '-' + (i + 1), SourceType: 'PAYMENT', SourceID: o.payId, BillType: a.billType, BillID: a.billId, Amount: a.amount, Date: o.date }; })
+  };
+}
+
+// ═══ SECTION: Customer receipt ═══
+// p: {customerId, date?, lines:[{method, amount, reference}], mode:'AUTO'|'MANUAL', allocations?:[{billId, amount}], note?}
+// Posts: Dr each payment account / Cr Accounts Receivable (party = customer).
+function Payments_receive(ctx, p, req) {
+  var mode = p.mode === 'MANUAL' ? 'MANUAL' : 'AUTO', cid = String(p.customerId || '');
+  return postTxn_({ type: 'CUSTOMER_RECEIPT', requestKey: req.requestKey, user: ctx.user.Username, build: function () {
+    var cust = findBy_('Customers', 'CustomerID', cid);
+    if (!cust || !isTrue_(cust.IsActive)) throw err_('NOT_FOUND', 'Unknown or inactive customer.');
+    var pay = normalizePayLines_(p.lines, methodMap_());
+    if (pay.total <= 0) throw err_('BAD_INPUT', 'Enter a payment amount.');
+    var date = p.date || todayDhaka_();
+    var bills = openBills_(cid).filter(function (b) { return b.date <= date; });
+    var due = bills.reduce(function (s, b) { return s + b.open; }, 0);
+    if (pay.total > due) throw err_('OVERPAYMENT', 'Payment ৳' + money2_(pay.total) + ' is more than the amount due ৳' + money2_(due) + '.');
+    var allocs = mode === 'AUTO' ? autoAllocate_(bills, pay.total) : manualAllocate_(bills, p.allocations, pay.total);
+    var payId = nextId_('PAY');
+    var rows = payRows_({ payId: payId, date: date, direction: 'IN', partyType: 'CUSTOMER', partyId: cid, total: pay.total, mode: mode, isInitial: false,
+      note: cleanText_(p.note, 0, 200, 'Note'), user: ctx.user.Username, lines: pay.lines,
+      allocs: allocs.map(function (a) { return { billType: 'SALE', billId: a.billId, amount: a.amount }; }) });
+    return { date: date, description: 'Receipt ' + payId + ' from ' + cust.Name, sourceType: 'CUSTOMER_RECEIPT', sourceId: payId,
+      lines: accountLines_(pay.lines, 'debit').concat([{ account: '1100', credit: pay.total, partyType: 'CUSTOMER', partyId: cid, memo: payId }]),
+      rows: rows, result: { paymentId: payId, customerId: cid, total: pay.total, allocations: allocs } };
+  } });
+}

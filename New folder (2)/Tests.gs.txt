@@ -1,0 +1,107 @@
+/**
+ * ═══ Tests.gs: PHASE 1 SELF-TEST (auth, sessions, permissions) ═══
+ * WHAT:      Exercises the real router (dispatch_) with fake derived keys. The server treats the key as
+ *            an opaque string, so no browser is needed. Refuses to run on a LIVE database.
+ * RUN:       Spreadsheet menu: Store Setup → Run Phase 1 self-test.  Leaves a few "zt_*" test users behind.
+ */
+var FK1 = 'A'.repeat(43) + '=', FK2 = 'B'.repeat(43) + '=';   // fake "derived keys" (valid format)
+var SALT = '0123456789abcdef0123456789abcdef';
+
+function runPhase1SelfTest() {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: self-test runs only on a TEST database.'); return; }
+  var results = [];
+  function t(name, fn) { try { var m = fn(); results.push((m === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { results.push('FAIL  ' + name + ' → ' + e.message); } }
+  function call(action, payload, token) { return dispatch_({ action: action, payload: payload || {}, token: token, apiVersion: API_VERSION }); }
+  function must(res) { if (!res.ok) throw new Error(res.code + ': ' + res.message); return res.data; }
+  function mustFail(res, code) { if (res.ok || res.code !== code) throw new Error('expected ' + code + ', got ' + JSON.stringify(res)); }
+
+  var tag = String(Date.now()).slice(-6), adminName = 'zt_admin' + tag, staffName = 'zt_staff' + tag, lockName = 'zt_lock' + tag;
+  var adm, stf, code;
+
+  // Setup helper: create + activate a user using the same internal paths as the app
+  function makeUser(name, role) {
+    var c = withLock_(function () { return createUser_(name, 'Test ' + name, role, 'selftest'); });
+    must(call('activateAccount', { username: name, setupCode: c.setupCode, key: FK1, salt: SALT, iterations: MIN_ITERATIONS }));
+    return c;
+  }
+  makeUser(adminName, 'ADMIN');
+
+  t('Login with correct key', function () { adm = must(call('login', { username: adminName, key: FK1 })); return /^[0-9a-f]{96}$/.test(adm.token); });
+  t('Login with wrong key is rejected', function () { mustFail(call('login', { username: adminName, key: FK2 }), 'INVALID_CREDENTIALS'); });
+  t('Unknown user is rejected the same way', function () { mustFail(call('login', { username: 'nobody_here', key: FK1 }), 'INVALID_CREDENTIALS'); });
+  t('Fake salt is stable for unknown user', function () {
+    var a = must(call('getLoginParams', { username: 'ghost_user' })), b = must(call('getLoginParams', { username: 'ghost_user' }));
+    return a.salt === b.salt && a.iterations === MIN_ITERATIONS;
+  });
+  t('Request without token is rejected', function () { mustFail(call('me', {}, null), 'UNAUTHENTICATED'); });
+  t('Garbage token is rejected', function () { mustFail(call('me', {}, 'f'.repeat(96)), 'UNAUTHENTICATED'); });
+  t('Valid token returns identity', function () { return must(call('me', {}, adm.token)).username === adminName; });
+  t('Admin creates a Staff user', function () { code = must(call('createUser', { username: staffName, fullName: 'Test Staff', role: 'STAFF' }, adm.token)); return !!code.setupCode; });
+  t('Wrong setup code is rejected', function () { mustFail(call('activateAccount', { username: staffName, setupCode: 'AAAA-AAAA-AAAA', key: FK1, salt: SALT, iterations: MIN_ITERATIONS }), 'INVALID_SETUP_CODE'); });
+  t('Low iteration count is rejected', function () { mustFail(call('activateAccount', { username: staffName, setupCode: code.setupCode, key: FK1, salt: SALT, iterations: 1000 }), 'BAD_INPUT'); });
+  t('Right setup code activates (once)', function () {
+    must(call('activateAccount', { username: staffName, setupCode: code.setupCode, key: FK1, salt: SALT, iterations: MIN_ITERATIONS }));
+    mustFail(call('activateAccount', { username: staffName, setupCode: code.setupCode, key: FK2, salt: SALT, iterations: MIN_ITERATIONS }), 'INVALID_SETUP_CODE');
+  });
+  t('Staff can log in', function () { stf = must(call('login', { username: staffName, key: FK1 })); return !!stf.token; });
+  t('Staff is FORBIDDEN from admin actions', function () { mustFail(call('listUsers', {}, stf.token), 'FORBIDDEN'); mustFail(call('createUser', { username: 'x_user1', fullName: 'X Y', role: 'ADMIN' }, stf.token), 'FORBIDDEN'); });
+  t('Staff cannot change settings', function () { mustFail(call('updateSettings', { values: { BusinessName: 'Hacked' } }, stf.token), 'FORBIDDEN'); });
+  t('Admin can change an allowed setting', function () { must(call('updateSettings', { values: { BusinessName: 'Self-test Store' } }, adm.token)); return must(call('getSettings', {}, stf.token)).BusinessName === 'Self-test Store'; });
+  t('System-controlled settings cannot be changed', function () { mustFail(call('updateSettings', { values: { SessionHours: 999 } }, adm.token), 'BAD_INPUT'); });
+  t('Settings come back typed', function () { var s = must(call('getSettings', {}, adm.token)); return s.VatEnabled === false && s.SessionHours === 6 && s.AgingBuckets === '30,60,90'; });
+  t('Bad setting values are rejected', function () {
+    mustFail(call('updateSettings', { values: { VatEnabled: 'yes' } }, adm.token), 'BAD_INPUT');
+    mustFail(call('updateSettings', { values: { AgingBuckets: '90,30' } }, adm.token), 'BAD_INPUT');
+    mustFail(call('updateSettings', { values: { DefaultCreditDaysCustomer: -5 } }, adm.token), 'BAD_INPUT');
+  });
+  t('Unknown action is refused', function () { mustFail(call('constructor', {}, adm.token), 'UNKNOWN_ACTION'); });
+  t('Old frontend version is refused', function () { mustFail(dispatch_({ action: 'ping', apiVersion: '0.9' }), 'VERSION_MISMATCH'); });
+
+  t('Change password ends OTHER sessions only', function () {
+    var second = must(call('login', { username: staffName, key: FK1 }));
+    must(call('changePassword', { oldKey: FK1, newKey: FK2, newSalt: 'f'.repeat(32), iterations: MIN_ITERATIONS }, stf.token));
+    mustFail(call('me', {}, second.token), 'UNAUTHENTICATED');
+    must(call('me', {}, stf.token));
+    mustFail(call('login', { username: staffName, key: FK1 }), 'INVALID_CREDENTIALS');
+    stf = must(call('login', { username: staffName, key: FK2 }));
+  });
+  t('Logout revokes the token immediately', function () { var s = must(call('login', { username: staffName, key: FK2 })); must(call('logout', {}, s.token)); mustFail(call('me', {}, s.token), 'UNAUTHENTICATED'); });
+  t('Deactivating a user kills their session at once', function () {
+    var id = must(call('listUsers', {}, adm.token)).filter(function (u) { return u.username === staffName; })[0].id;
+    must(call('setUserActive', { userId: id, isActive: false }, adm.token));
+    mustFail(call('me', {}, stf.token), 'UNAUTHENTICATED');
+    mustFail(call('login', { username: staffName, key: FK2 }), 'INVALID_CREDENTIALS');
+  });
+  t('Expired session is rejected', function () {
+    var s = must(call('login', { username: adminName, key: FK1 })), h = sha256Hex_(s.token), row = findRow_('Sessions', 'TokenHash', h);
+    update_('Sessions', row, { ExpiresAt: new Date(Date.now() - 1000).toISOString() });
+    cache_().remove('S:' + h);
+    mustFail(call('me', {}, s.token), 'SESSION_EXPIRED');
+  });
+  t('Session lifetime is the configured hours', function () {
+    var s = must(call('login', { username: adminName, key: FK1 })), hrs = (Date.parse(s.expiresAt) - Date.now()) / 3600000;
+    return Math.abs(hrs - Number(getSetting_('SessionHours', 6))) < 0.05;
+  });
+  t('Lockout after repeated failures, even with the right key', function () {
+    makeUser(lockName, 'STAFF');
+    for (var i = 0; i < Number(getSetting_('MaxFailedAttempts', 5)); i++) call('login', { username: lockName, key: FK2 });
+    mustFail(call('login', { username: lockName, key: FK1 }), 'ACCOUNT_LOCKED');
+  });
+  t('Admin reset invalidates old password', function () {
+    var id = must(call('listUsers', {}, adm.token)).filter(function (u) { return u.username === lockName; })[0].id;
+    var r = must(call('resetSetupCode', { userId: id }, adm.token));
+    must(call('activateAccount', { username: lockName, setupCode: r.setupCode, key: FK2, salt: SALT, iterations: MIN_ITERATIONS }));
+    mustFail(call('login', { username: lockName, key: FK1 }), 'INVALID_CREDENTIALS');
+    return !!must(call('login', { username: lockName, key: FK2 })).token;
+  });
+  t('Last active Admin cannot be deactivated', function () {
+    var admins = must(call('listUsers', {}, adm.token)).filter(function (u) { return u.role === 'ADMIN' && u.isActive; });
+    if (admins.length === 1) mustFail(call('setUserActive', { userId: admins[0].id, isActive: false }, adm.token), 'LAST_ADMIN');
+    return true;
+  });
+  t('Audit log recorded events', function () { return findRow_('AuditLog', 'Action', 'LOGIN_FAILED') > 0 && findRow_('AuditLog', 'Action', 'USER_CREATED') > 0; });
+
+  var fails = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  ui.alert('Phase 1 self-test: ' + (results.length - fails) + ' passed, ' + fails + ' failed\n\n' + results.join('\n'));
+}

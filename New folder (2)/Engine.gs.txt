@@ -1,0 +1,354 @@
+/**
+ * ═══ Engine.gs: THE POSTING ENGINE ═══
+ * Every sale, purchase, payment, expense and adjustment (Phases 3-5) is saved through postTxn_().
+ * GUARANTEES:
+ *   • One lock: only one transaction is written at a time.
+ *   • Idempotent: the same requestKey never posts twice (retries return the first result).
+ *   • Nothing is written until everything is validated and balanced.
+ *   • TxnRegistry decides what counts. Rows count ONLY if their TxnID is POSTED or REVERSED.
+ *     PENDING and VOIDED rows are ignored everywhere (stock, ledger, reports).
+ *   • COMMIT = one cell (registry Status → POSTED). A crash before it rolls back; after it, rolls forward.
+ *   • Nothing is ever deleted. Corrections are reversal transactions.
+ * CUSTOMIZE: new transaction types only supply a build() function (see Tests for examples).
+ */
+var PLAN_SHEETS = ['Sales','SaleItems','Purchases','PurchaseItems','Payments','PaymentLines','PaymentAllocations',
+  'StockAdjustments','StockAdjustmentItems','Expenses','Returns','ReturnItems'];
+var STATUS_SHEETS = ['Sales','Purchases','Payments','StockAdjustments','Expenses','Journals','Returns'];
+
+// ═══ SECTION: Small helpers ═══
+function hasCol_(sheet, col) { return cols_(sheet).indexOf(col) >= 0; }
+function isValid_(map, txnId) { var s = map[txnId]; return s === 'POSTED' || s === 'REVERSED'; }
+function statusMap_() { var m = {}; readAll_('TxnRegistry').forEach(function (r) { m[r.TxnID] = r.Status; }); return m; }
+function todayDhaka_() { return new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10); }   // Bangladesh has no DST
+function checkDate_(d) {
+  d = String(d);
+  var t = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(d + 'T00:00:00Z') : NaN;
+  if (isNaN(t) || new Date(t).toISOString().slice(0, 10) !== d) throw err_('BAD_DATE', 'Date must be a real date like 2026-11-21.');
+  if (d > todayDhaka_()) throw err_('BAD_DATE', 'Date cannot be in the future.');
+  var open = String(getSetting_('OpeningDate', ''));
+  if (open && d < open) throw err_('BAD_DATE', 'Date is before the opening balance date (' + open + ').');
+}
+// Test hook: lets the test suite simulate a crash at a named step. Inert unless MODE=TEST and a test sets it.
+function step_(name) {
+  if (typeof TEST_CRASH_AT !== 'undefined' && TEST_CRASH_AT === name && props_().getProperty('MODE') === 'TEST') throw err_('SIMULATED_CRASH', name);
+}
+function accountMap_() { var m = {}; readAll_('Accounts').forEach(function (a) { m[String(a.Code)] = a; }); return m; }
+function setStatusByTxn_(txnId, status) {
+  STATUS_SHEETS.forEach(function (sh) {
+    findAllRows_(sh, 'TxnID', txnId).forEach(function (r) { update_(sh, r, { Status: status }); });
+  });
+}
+
+// ═══ SECTION: In-memory stock state (weighted-average cost) ═══
+// Builders call stockIn / stockOut; nothing touches the sheet until the engine commits.
+function newState_() {
+  var P = {}, moves = [], st = {};
+  st.moves = moves; st.products = P;
+  st.product = function (id) {
+    if (!P[id]) {
+      var row = findRow_('Products', 'ProductID', id);
+      if (!row) throw err_('NO_PRODUCT', 'Unknown product ' + id);
+      var p = readRow_('Products', row);
+      if (!isTrue_(p.IsActive)) throw err_('INACTIVE_PRODUCT', p.Name + ' is inactive.');
+      P[id] = { id: id, row: row, name: p.Name, sku: p.SKU, qty: Number(p.QtyOnHand) || 0, value: Number(p.InventoryValue) || 0, lastCost: Number(p.LastPurchasePrice) || 0,
+        selling: Number(p.SellingPrice) || 0, taxCatId: p.TaxCatID, priceMode: p.PriceMode };
+    }
+    return P[id];
+  };
+  function record(p, type, q, v, unitCost, ref) {
+    moves.push({ ProductID: p.id, Type: type, QtyChange: q, UnitCost: unitCost, ValueChange: v, QtyAfter: p.qty, ValueAfter: p.value, RefType: '', RefID: ref || '' });
+  }
+  // Goods in: purchase, opening stock, found stock. totalCost = full cost of this quantity.
+  st.stockIn = function (id, qty, totalCost, type, ref) {
+    checkQty_(qty); checkMoney_(totalCost);
+    var p = st.product(id), unit = mulDiv_(totalCost, 1000, qty);
+    p.qty += qty; p.value += totalCost; p.touched = true;
+    if (type === 'PURCHASE' || type === 'OPENING') p.lastCost = unit;
+    record(p, type, qty, totalCost, unit, ref);
+  };
+  // Goods out: returns the frozen COGS for this quantity (save it on the sale line!).
+  st.stockOut = function (id, qty, type, ref) {
+    checkQty_(qty);
+    var p = st.product(id);
+    if (qty > p.qty) throw err_('INSUFFICIENT_STOCK', 'Not enough stock for ' + p.name + ' (' + (p.qty / 1000) + ' available).');
+    var cost = cogs_(p.value, p.qty, qty);
+    p.qty -= qty; p.value -= cost; p.touched = true;
+    record(p, type, -qty, -cost, mulDiv_(cost, 1000, qty), ref);
+    return cost;
+  };
+  // Exact signed movement (used by reversals so the original value is restored precisely).
+  st.applyRaw = function (id, dq, dv, type, ref) {
+    var p = st.product(id);
+    p.qty += dq; p.value += dv; p.touched = true;
+    if (p.qty < 0 || p.value < 0 || (p.qty === 0 && p.value !== 0)) throw err_('CANNOT_REVERSE', 'Stock of ' + p.name + ' has changed since; reverse later transactions first or use an adjustment.');
+    record(p, type, dq, dv, dq ? mulDiv_(Math.abs(dv), 1000, Math.abs(dq)) : 0, ref);
+  };
+  return st;
+}
+function applyCache_(st) {
+  Object.keys(st.products).forEach(function (id) {
+    var p = st.products[id]; if (!p.touched) return;
+    update_('Products', p.row, { QtyOnHand: p.qty, InventoryValue: p.value, LastPurchasePrice: p.lastCost });
+  });
+}
+
+// ═══ SECTION: Journal validation ═══
+// Lines: {account, debit, credit, partyType, partyId, memo}. Zero lines are dropped. Must balance exactly.
+function normalizeLines_(lines, accts) {
+  var out = [], dr = 0, cr = 0;
+  (lines || []).forEach(function (l) {
+    var d = l.debit || 0, c = l.credit || 0;
+    checkMoney_(d); checkMoney_(c);
+    if (d > 0 && c > 0) throw err_('BAD_JOURNAL', 'A line cannot be both debit and credit.');
+    if (d === 0 && c === 0) return;
+    var a = accts[String(l.account)];
+    if (!a || !isTrue_(a.IsActive)) throw err_('BAD_ACCOUNT', 'Unknown or inactive account ' + l.account);
+    dr += d; cr += c; out.push({ account: String(l.account), debit: d, credit: c, partyType: l.partyType, partyId: l.partyId, memo: l.memo });
+  });
+  if (out.length < 2 || dr !== cr) throw err_('UNBALANCED', 'Journal does not balance: debits ' + dr + ', credits ' + cr);
+  return { lines: out, total: dr };
+}
+function assertNoDuplicateSource_(type, id) {
+  var dup = readRowsAt_('Journals', findAllRows_('Journals', 'SourceID', id)).filter(function (j) { return j.SourceType === type && j.Status !== 'VOIDED'; });
+  if (dup.length) throw err_('DUPLICATE_SOURCE', 'This transaction has already been posted (' + type + ' ' + id + ').');
+}
+
+// ═══ SECTION: postTxn_ — the one door every transaction goes through ═══
+// o = {type, requestKey, user, build(st) → plan}
+// plan = {date, description, sourceType, sourceId, lines[], rows:{Sheet:[objects]}, result:{...}}
+function postTxn_(o) {
+  if (!/^[A-Za-z0-9._-]{8,64}$/.test(String(o.requestKey || ''))) throw err_('BAD_INPUT', 'A requestKey of 8-64 safe characters is required.');
+  return withLock_(function () {
+    recoverInterrupted_();                                         // any PENDING seen under the lock is abandoned
+    var done = findCommitted_(o.requestKey);
+    if (done) return JSON.parse(done.ResultJSON);                  // retry of a finished transaction
+    DEFER_COUNTERS_ = true;                                        // ID counters are written once, just before the rows
+    var st = newState_(), plan = o.build(st);                      // NO writes happen in build()
+    checkDate_(plan.date);
+    return writeTxn_(o, st, plan, normalizeLines_(plan.lines, accountMap_()));
+  });
+}
+function findCommitted_(key) {
+  return readRowsAt_('TxnRegistry', findAllRows_('TxnRegistry', 'RequestKey', key))
+    .filter(function (r) { return r.Status === 'POSTED' || r.Status === 'REVERSED'; })[0] || null;
+}
+
+function writeTxn_(o, st, plan, j) {
+  assertNoDuplicateSource_(plan.sourceType, plan.sourceId);
+  var txnId = nextId_('TXN'), jid = nextId_('JNL'), date = plan.date;
+  var result = Object.assign({}, plan.result || {}, { txnId: txnId, journalId: jid });
+  st.moves.forEach(function (m) { m.MovementID = nextId_('MOV'); });
+  flushCounters_();                                              // all IDs are durable BEFORE any row uses them
+
+  // 1. Registry row as PENDING (carries the requestKey and the result to return on retry)
+  var regRow = append_('TxnRegistry', { TxnID: txnId, Type: o.type, Status: 'PENDING', RequestKey: o.requestKey, ResultJSON: JSON.stringify(result),
+    CreatedBy: o.user, CreatedAt: nowIso_(), CacheApplied: false, ReversalOfTxnID: o.reversalOf || '' });
+  step_('afterPending');
+
+  // 2. Child rows: one write per sheet (keeps the partial-write window tiny)
+  var rows = plan.rows || {};
+  Object.keys(rows).forEach(function (sh) {
+    if (PLAN_SHEETS.indexOf(sh) < 0) throw err_('BAD_PLAN', 'Sheet not allowed: ' + sh);
+    var withStatus = hasCol_(sh, 'Status');
+    appendMany_(sh, rows[sh].map(function (r) { r.TxnID = txnId; if (withStatus) r.Status = 'POSTED'; if (hasCol_(sh, 'JournalID') && !r.JournalID) r.JournalID = jid; return r; }));
+  });
+  appendMany_('StockMovements', st.moves.map(function (m) {
+    m.Date = date; m.TxnID = txnId; m.RefType = m.RefType || o.type; m.RefID = m.RefID || plan.sourceId; return m;
+  }));
+  step_('afterRows');
+
+  // 3. Journal (header + lines)
+  appendMany_('Journals', [{ JournalID: jid, Date: date, Description: plan.description, SourceType: plan.sourceType, SourceID: plan.sourceId,
+    Status: 'POSTED', ReversalOf: plan.reversalOf || '', TotalDebit: j.total, TotalCredit: j.total, TxnID: txnId }]);
+  appendMany_('JournalLines', j.lines.map(function (l, i) {
+    return { LineID: jid + '-' + (i + 1), JournalID: jid, AccountCode: l.account, Debit: l.debit, Credit: l.credit,
+      PartyType: l.partyType || '', PartyID: l.partyId || '', Memo: l.memo || '', TxnID: txnId };
+  }));
+  step_('afterJournal');
+
+  // 4. COMMIT: a single cell. Before this line a crash rolls back; after it, recovery rolls forward.
+  update_('TxnRegistry', regRow, { Status: 'POSTED', CommittedAt: nowIso_() });
+  step_('afterCommit');
+
+  // 5. Derived data (all rebuildable from the rows above)
+  applyCache_(st);
+  var seen = {}, refs = [];                                      // bills touched by this transaction's allocations, except bills created by it
+  (plan.createdBills || []).forEach(function (b) { seen[b.type + '|' + b.id] = 1; });
+  ((plan.rows || {}).PaymentAllocations || []).forEach(function (a) { var k = a.BillType + '|' + a.BillID; if (!seen[k]) { seen[k] = 1; refs.push({ type: a.BillType, id: a.BillID }); } });
+  rebuildBills_(refs);
+  step_('afterCache');
+  update_('TxnRegistry', regRow, { CacheApplied: true });
+  audit_(o.user, 'TXN_POSTED', 'Txn', txnId, o.type + ' ' + plan.sourceId);
+  return result;
+}
+
+// ═══ SECTION: Recovery of interrupted transactions ═══
+// Called with the lock held, so any PENDING row is certainly abandoned (no other writer can be active).
+//   PENDING                     → VOIDED  (roll back: its rows are ignored from now on)
+//   POSTED, cache not applied   → rebuild stock cache from valid movements (roll forward)
+//   REVERSAL posted, original still POSTED → mark original REVERSED
+// Only rows added since the last clean pass are examined, so this stays fast as the sheet grows.
+function recoverInterrupted_() {
+  var P = props_(), start = Number(P.getProperty('LAST_CLEAN_ROW') || 1) + 1, last = lastRow_('TxnRegistry'), fixed = [];
+  readFrom_('TxnRegistry', start).forEach(function (r) {
+    if (r.Status === 'PENDING') {
+      update_('TxnRegistry', r._row, { Status: 'VOIDED', VoidReason: 'Interrupted before commit; rolled back' });
+      setStatusByTxn_(r.TxnID, 'VOIDED'); fixed.push('Voided ' + r.TxnID);
+    } else if (r.Status === 'POSTED' || r.Status === 'REVERSED') {
+      if (!isTrue_(r.CacheApplied)) {
+        rebuildProducts_(productsOfTxn_(r.TxnID));
+        rebuildBills_(billsOfTxn_(r.TxnID));
+        update_('TxnRegistry', r._row, { CacheApplied: true });
+        setStatusByTxn_(r.TxnID, r.Status); fixed.push('Rolled forward ' + r.TxnID);
+      }
+      if (r.Type === 'REVERSAL' && r.ReversalOfTxnID) {
+        var orow = findRow_('TxnRegistry', 'TxnID', r.ReversalOfTxnID);
+        if (orow && readRow_('TxnRegistry', orow).Status === 'POSTED') {
+          update_('TxnRegistry', orow, { Status: 'REVERSED', ReversedByTxnID: r.TxnID });
+          setStatusByTxn_(r.ReversalOfTxnID, 'REVERSED'); fixed.push('Completed reversal of ' + r.ReversalOfTxnID);
+        }
+      }
+    }
+  });
+  if (last - Number(P.getProperty('LAST_CLEAN_ROW') || 1) >= 50) P.setProperty('LAST_CLEAN_ROW', String(last));   // a stale pointer is safe; it only rescans a few rows in memory
+  return fixed;
+}
+function productsOfTxn_(txnId) {
+  var seen = {}; readRowsAt_('StockMovements', findAllRows_('StockMovements', 'TxnID', txnId)).forEach(function (m) { seen[m.ProductID] = 1; });
+  return Object.keys(seen);
+}
+// ═══ SECTION: Bill caches (Paid / Due / PayStatus) ═══
+// A bill's Paid = sum of VALID allocations to it (reversal rows are negative, so they net out).
+// Always rebuilt from PaymentAllocations, so it can never drift.
+var BILL_SHEETS = { SALE: ['Sales', 'SaleID'], PURCHASE: ['Purchases', 'PurchaseID'] };
+function payStatus_(total, paid) { return paid <= 0 ? 'UNPAID' : paid >= total ? 'PAID' : 'PARTIAL'; }
+function billsOfTxn_(txnId) {
+  var seen = {}, out = [];
+  readRowsAt_('PaymentAllocations', findAllRows_('PaymentAllocations', 'TxnID', txnId)).forEach(function (a) {
+    var k = a.BillType + '|' + a.BillID; if (!seen[k]) { seen[k] = 1; out.push({ type: a.BillType, id: a.BillID }); }
+  });
+  return out;
+}
+function rebuildBills_(refs) {
+  if (!refs.length) return;
+  var m = statusMap_();
+  refs.forEach(function (r) {
+    var spec = BILL_SHEETS[r.type]; if (!spec) return;
+    var row = findRow_(spec[0], spec[1], r.id); if (!row) return;
+    var total = Number(readRow_(spec[0], row).Total), paid = 0;
+    readRowsAt_('PaymentAllocations', findAllRows_('PaymentAllocations', 'BillID', r.id)).forEach(function (a) {
+      if (a.BillType === r.type && isValid_(m, a.TxnID)) paid += Number(a.Amount);
+    });
+    update_(spec[0], row, { Paid: paid, Due: total - paid, PayStatus: payStatus_(total, paid) });
+  });
+}
+
+// Stock cache = sum of movements whose parent transaction is valid.
+function rebuildProducts_(ids) {
+  var m = statusMap_();
+  ids.forEach(function (pid) {
+    var q = 0, v = 0;
+    readRowsAt_('StockMovements', findAllRows_('StockMovements', 'ProductID', pid)).forEach(function (mv) {
+      if (isValid_(m, mv.TxnID)) { q += Number(mv.QtyChange); v += Number(mv.ValueChange); }
+    });
+    var row = findRow_('Products', 'ProductID', pid);
+    if (row) update_('Products', row, { QtyOnHand: q, InventoryValue: v });
+  });
+}
+
+// ═══ SECTION: Reversal (the only way to correct a posted transaction) ═══
+// Writes mirror-image stock movements, mirror-image journal lines and negative allocations as a NEW
+// transaction; the original is kept and marked REVERSED. Both count, and they net to zero.
+function reverseTxn_(o) {   // o = {txnId, reason, requestKey, user}
+  if (!/^[A-Za-z0-9._-]{8,64}$/.test(String(o.requestKey || ''))) throw err_('BAD_INPUT', 'requestKey required.');
+  return withLock_(function () {
+    recoverInterrupted_();
+    var done = findCommitted_(o.requestKey); if (done) return JSON.parse(done.ResultJSON);
+    var reason = String(o.reason || '').trim();
+    if (reason.length < 5) throw err_('BAD_INPUT', 'A reason of at least 5 characters is required.');
+    var regRow = findRow_('TxnRegistry', 'TxnID', o.txnId);
+    if (!regRow) throw err_('NOT_FOUND', 'No such transaction.');
+    var reg = readRow_('TxnRegistry', regRow);
+    if (reg.Status !== 'POSTED' || reg.Type === 'REVERSAL') throw err_('CANNOT_REVERSE', 'Only a posted, original transaction can be reversed.');
+    if (o.check) o.check(reg);                                     // document-specific rules, checked under the lock
+    DEFER_COUNTERS_ = true;
+    var st = newState_();
+    readRowsAt_('StockMovements', findAllRows_('StockMovements', 'TxnID', o.txnId)).forEach(function (m) {
+      st.applyRaw(m.ProductID, -Number(m.QtyChange), -Number(m.ValueChange), 'REVERSAL', o.txnId);
+    });
+    var orig = findBy_('Journals', 'TxnID', o.txnId);
+    var lines = readRowsAt_('JournalLines', findAllRows_('JournalLines', 'JournalID', orig.JournalID)).map(function (l) {
+      return { account: l.AccountCode, debit: Number(l.Credit), credit: Number(l.Debit), partyType: l.PartyType, partyId: l.PartyID, memo: 'Reversal' };
+    });
+    var allocs = readRowsAt_('PaymentAllocations', findAllRows_('PaymentAllocations', 'TxnID', o.txnId)).map(function (a, i) {
+      return { AllocID: 'RV-' + o.txnId + '-' + (i + 1), SourceType: a.SourceType, SourceID: a.SourceID, BillType: a.BillType, BillID: a.BillID, Amount: -Number(a.Amount), Date: todayDhaka_() };
+    });
+    var plan = { date: todayDhaka_(), description: 'Reversal of ' + o.txnId + ': ' + reason, sourceType: 'REVERSAL', sourceId: o.txnId,
+      reversalOf: orig.JournalID, lines: lines, rows: allocs.length ? { PaymentAllocations: allocs } : {}, result: { reversedTxnId: o.txnId } };
+    checkDate_(plan.date);
+    var res = writeTxn_({ type: 'REVERSAL', requestKey: o.requestKey, user: o.user, reversalOf: o.txnId }, st, plan, normalizeLines_(lines, accountMap_()));
+    update_('TxnRegistry', regRow, { Status: 'REVERSED', ReversedByTxnID: res.txnId });
+    setStatusByTxn_(o.txnId, 'REVERSED');
+    audit_(o.user, 'TXN_REVERSED', 'Txn', o.txnId, reason);
+    return res;
+  });
+}
+
+// ═══ SECTION: Ledger totals (valid rows only) and reconciliation ═══
+function ledgerBalances_() {
+  var m = statusMap_(), bal = {};
+  readAll_('JournalLines').forEach(function (l) {
+    if (!isValid_(m, l.TxnID)) return;
+    var a = String(l.AccountCode); bal[a] = bal[a] || { debit: 0, credit: 0 };
+    bal[a].debit += Number(l.Debit) || 0; bal[a].credit += Number(l.Credit) || 0;
+  });
+  return bal;
+}
+// Cached values are auto-repaired (they are derived). LEDGER problems are only REPORTED, never auto-fixed.
+// scope (optional): a list of TxnIDs. Then only those transactions are checked for balance, inventory agreement and
+// reversal netting (used by the tests so leftovers from earlier runs cannot fail them). No scope = the whole ledger.
+function reconcile_(scope) {
+  return withLock_(function () {
+    var inScope = null;
+    if (scope) { inScope = {}; scope.forEach(function (id) { inScope[id] = 1; }); }
+    function scoped(txnId) { return !inScope || inScope[txnId] === 1; }
+    var issues = [], repaired = recoverInterrupted_(), m = statusMap_();
+    var mvTx = {}, sums = {}, jlTx = {}, perJ = {}, touched = {}, dr = 0, cr = 0, invLedger = 0, invStock = 0;
+    readAll_('StockMovements').forEach(function (mv) {
+      if (!isValid_(m, mv.TxnID)) return;
+      var s = sums[mv.ProductID] = sums[mv.ProductID] || { q: 0, v: 0 }; s.q += Number(mv.QtyChange); s.v += Number(mv.ValueChange);
+      if (!scoped(mv.TxnID)) return;
+      touched[mv.ProductID] = 1; invStock += Number(mv.ValueChange);
+      var t = mvTx[mv.TxnID] = mvTx[mv.TxnID] || {}, k = t[mv.ProductID] = t[mv.ProductID] || { q: 0, v: 0 }; k.q += Number(mv.QtyChange); k.v += Number(mv.ValueChange);
+    });
+    readAll_('Products').forEach(function (p) {
+      if (inScope && !touched[p.ProductID]) return;
+      var s = sums[p.ProductID] || { q: 0, v: 0 };
+      if (Number(p.QtyOnHand) !== s.q || Number(p.InventoryValue) !== s.v) { update_('Products', p._row, { QtyOnHand: s.q, InventoryValue: s.v }); repaired.push('Stock cache repaired: ' + p.ProductID); }
+      if (s.q < 0 || s.v < 0) issues.push('Negative stock or value: ' + p.ProductID);
+    });
+    readAll_('JournalLines').forEach(function (l) {
+      if (!isValid_(m, l.TxnID) || !scoped(l.TxnID)) return;
+      var d = Number(l.Debit) || 0, c = Number(l.Credit) || 0, j = perJ[l.JournalID] = perJ[l.JournalID] || { d: 0, c: 0 };
+      j.d += d; j.c += c; dr += d; cr += c;
+      var t = jlTx[l.TxnID] = jlTx[l.TxnID] || {}; t[l.AccountCode] = (t[l.AccountCode] || 0) + d - c;
+      if (String(l.AccountCode) === '1200') invLedger += d - c;
+    });
+    Object.keys(perJ).forEach(function (id) { if (perJ[id].d !== perJ[id].c) issues.push('Unbalanced journal ' + id + ' (Dr ' + perJ[id].d + ', Cr ' + perJ[id].c + ')'); });
+    if (dr !== cr) issues.push('Trial balance does not balance: Dr ' + dr + ', Cr ' + cr);
+    if (invLedger !== invStock) issues.push('Inventory account (' + invLedger + ') differs from stock value (' + invStock + ')');
+    readAll_('TxnRegistry').forEach(function (r) {                 // a reversed pair must net to zero
+      if (r.Status !== 'REVERSED' || !r.ReversedByTxnID) return;
+      if (inScope && !(scoped(r.TxnID) && scoped(r.ReversedByTxnID))) return;
+      [[mvTx, 0], [jlTx, 1]].forEach(function (spec) {
+        var idx = spec[1], a = spec[0][r.TxnID] || {}, b = spec[0][r.ReversedByTxnID] || {}, keys = Object.keys(a).concat(Object.keys(b));
+        keys.forEach(function (k) {
+          var x = a[k] || (idx ? 0 : { q: 0, v: 0 }), y = b[k] || (idx ? 0 : { q: 0, v: 0 });
+          var net = idx ? x + y : Math.abs(x.q + y.q) + Math.abs(x.v + y.v);
+          if (net !== 0) issues.push('Reversal of ' + r.TxnID + ' does not net to zero for ' + k);
+        });
+      });
+    });
+    return { ok: issues.length === 0, issues: issues, repaired: repaired };
+  });
+}

@@ -1,0 +1,153 @@
+/**
+ * ═══ SalesTests.gs: PHASE 3a TEST SUITE ═══
+ * RUN: spreadsheet menu → Store Setup → Run Phase 3a sales tests (part 1), then (part 2). TEST database only.
+ * The 15% VAT rate used here is a TEST value only. VAT settings are restored at the end.
+ * Relies on globals from Tests.gs (FK1, SALT) and EngineTests.gs (TEST_CRASH_AT).
+ */
+// Two halves, so each run stays well inside Google's 6-minute limit. S16 (reconciliation) runs in both.
+function runSalesTestsPart1() { runSalesTests('A'); }
+function runSalesTestsPart2() { runSalesTests('B'); }
+function runSalesTests(part) {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: sales tests run only on a TEST database.'); return; }
+  KEEP_CACHE_ = true;       // tests are the only writer, so tables need not be re-read for every transaction
+  cleanTestDebris_();
+  var suiteStart = lastRow_('TxnRegistry');
+  var results = [], tag = String(Date.now()).slice(-6), n = 0, A = { user: { Role: 'ADMIN', Username: 'zt' } }, S = { user: { Role: 'STAFF', Username: 'zs' } };
+  function t(name, fn) { var num = Number((name.match(/^S(\d+)/) || [])[1]); if (part === 'A' && !(num <= 8 || num === 16)) return; if (part === 'B' && num < 9) return; try { var r = fn(); results.push((r === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { TEST_CRASH_AT = ''; results.push('FAIL  ' + name + ' → ' + (e.code ? e.code + ': ' : '') + e.message); } }
+  function key() { return 'st' + tag + '-' + (++n); }
+  function eq(a, b, w) { if (a !== b) throw new Error((w || 'value') + ': expected ' + b + ', got ' + a); return true; }
+  function fails(fn, code) { try { fn(); } catch (e) { if (e.code === code) return true; throw new Error('expected ' + code + ' but got ' + (e.code || e.message)); } throw new Error('expected ' + code + ' but nothing failed'); }
+  function bal(a) { var b = ledgerBalances_()[a] || { debit: 0, credit: 0 }; return b.debit - b.credit; }
+  function snap() { var o = {}; ['1010', '1020', '1030', '1040', '1100', '1200', '2210', '4100', '4300', '5100'].forEach(function (a) { o[a] = bal(a); }); return o; }
+  function mkProd(extra) { return Inventory_create(A, Object.assign({ sku: 'ss' + tag + (++n), name: 'Sale item ' + n, unit: 'pcs', sellingPrice: 15000, purchasePrice: 10000 }, extra || {})).productId; }
+  function stock(pid, qty, cost) { var k = key(); postTxn_({ type: 'TEST_PURCHASE', requestKey: k, user: 't', build: function (st) { st.stockIn(pid, qty, cost, 'PURCHASE', k); return { date: todayDhaka_(), description: 'x', sourceType: 'TEST_PURCHASE', sourceId: k, lines: [{ account: '1200', debit: cost }, { account: '2100', credit: cost }] }; } }); }
+  function cust(extra) { return Customers_create(A, Object.assign({ name: 'Cust ' + (++n) + ' ' + tag, phone: '01712345678', creditDays: 15 }, extra || {})).customerId; }
+  function sell(body, ctx, k) { return Sales_create(ctx || A, body, { requestKey: k || key() }); }
+  function cash(a) { return [{ method: 'CASH', amount: a }]; }
+  function receive(c, lines, extra, ctx, k) { return Payments_receive(ctx || A, Object.assign({ customerId: c, lines: lines }, extra || {}), { requestKey: k || key() }); }
+  function sale(id) { return findBy_('Sales', 'SaleID', id); }
+  function setVat(on, incl) { update_('Settings', findRow_('Settings', 'Key', 'VatEnabled'), { Value: on }); update_('Settings', findRow_('Settings', 'Key', 'PricesIncludeVatDefault'), { Value: !!incl }); }
+  function tok(name, role) { var c = withLock_(function () { return createUser_(name, 'Test ' + name, role, 'st'); }); dispatch_({ action: 'activateAccount', payload: { username: name, setupCode: c.setupCode, key: FK1, salt: SALT, iterations: MIN_ITERATIONS }, apiVersion: API_VERSION }); return dispatch_({ action: 'login', payload: { username: name, key: FK1 }, apiVersion: API_VERSION }).data.token; }
+
+  t('S1 Cash sale: 20 units @ BDT 150 → revenue 3,000, COGS 2,000, stock down, invoice + payment saved', function () {
+    var p = mkProd(); stock(p, 100000, 1000000); var b = snap();
+    var r = sell({ items: [{ productId: p, qty: 20000 }], payments: cash(300000) }), a = snap();
+    eq(r.total, 300000, 'total'); eq(r.due, 0, 'due'); eq(r.payStatus, 'PAID', 'status'); eq(a['1010'] - b['1010'], 300000, 'cash'); eq(b['4100'] - a['4100'], 300000, 'revenue');
+    eq(a['5100'] - b['5100'], 200000, 'cogs'); eq(a['1200'] - b['1200'], -200000, 'inventory'); eq(a['1100'] - b['1100'], 0, 'receivable');
+    eq(Number(sale(r.saleId).COGSTotal), 200000, 'frozen cogs'); eq(/^INV-\d{6}$/.test(r.invoiceNo), true, 'invoice no');
+    var g = Sales_get(A, { saleId: r.saleId }); eq(g.payments.length, 1, 'payment'); eq(g.items[0].lineCogs, 200000, 'line cogs'); return eq(g.sale.status, 'POSTED', 'posted');
+  });
+  t('S2 Credit sale: BDT 10,000, paid 4,000 → receivable 6,000, due date = date + credit days', function () {
+    var p = mkProd({ sellingPrice: 100000 }); stock(p, 100000, 1000000); var c = cust(), b = snap();
+    var r = sell({ customerId: c, items: [{ productId: p, qty: 10000 }], payments: cash(400000) }), a = snap();
+    eq(r.total, 1000000, 'total'); eq(r.due, 600000, 'due'); eq(r.payStatus, 'PARTIAL', 'status'); eq(a['1100'] - b['1100'], 600000, 'receivable'); eq(a['1010'] - b['1010'], 400000, 'cash');
+    return eq(r.dueDate, addDays_(todayDhaka_(), 15), 'due date');
+  });
+  t('S3 Split payment: BDT 5,000 = 2,000 cash + 3,000 bKash, each to its own account', function () {
+    var p = mkProd({ sellingPrice: 500000 }); stock(p, 10000, 100000); var b = snap();
+    var r = sell({ items: [{ productId: p, qty: 1000 }], payments: [{ method: 'CASH', amount: 200000 }, { method: 'BKASH', amount: 300000, reference: 'TX123' }] }), a = snap();
+    eq(a['1010'] - b['1010'], 200000, 'cash'); eq(a['1030'] - b['1030'], 300000, 'bkash'); eq(Sales_get(A, { saleId: r.saleId }).payments[0].lines.length, 2, 'lines'); return eq(r.due, 0, 'due');
+  });
+  t('S4 Refusals: walk-in on credit, overpayment, bad method, oversell; nothing written', function () {
+    var p = mkProd({ sellingPrice: 10000 }); stock(p, 5000, 50000); var reg = sheet_('TxnRegistry').getLastRow(), c = cust();
+    fails(function () { sell({ items: [{ productId: p, qty: 1000 }], payments: cash(5000) }); }, 'CREDIT_NOT_ALLOWED');
+    fails(function () { sell({ customerId: c, items: [{ productId: p, qty: 1000 }], payments: cash(20000) }); }, 'OVERPAYMENT');
+    fails(function () { sell({ items: [{ productId: p, qty: 1000 }], payments: [{ method: 'PAYPAL', amount: 10000 }] }); }, 'BAD_METHOD');
+    fails(function () { sell({ items: [{ productId: p, qty: 6000 }], payments: cash(60000) }); }, 'INSUFFICIENT_STOCK');
+    fails(function () { sell({ items: [], payments: [] }); }, 'BAD_INPUT'); return eq(sheet_('TxnRegistry').getLastRow(), reg, 'registry rows');
+  });
+  t('S5 VAT exclusive (test rate 15%): BDT 10,000 + 1,500 VAT; revenue and VAT kept apart', function () {
+    var tc = 'TAX-T' + tag; append_('TaxCategories', { TaxCatID: tc, Name: 'Test 15', RateBps: 1500, IsActive: true });
+    var p = mkProd({ sellingPrice: 100000 }); update_('Products', findRow_('Products', 'ProductID', p), { TaxCatID: tc }); stock(p, 100000, 1000000); setVat(true, false);
+    try { var b = snap(), r = sell({ items: [{ productId: p, qty: 10000 }], payments: cash(1150000) }), a = snap();
+      eq(r.total, 1150000, 'total'); eq(r.vatTotal, 150000, 'vat'); eq(b['4100'] - a['4100'], 1000000, 'revenue'); eq(b['2210'] - a['2210'], 150000, 'vat payable'); eq(a['1010'] - b['1010'], 1150000, 'cash'); }
+    finally { setVat(false, false); } return true;
+  });
+  t('S6 VAT inclusive: price BDT 1,000.00 including 15% → net 869.57 + VAT 130.43', function () {
+    var tc = 'TAX-I' + tag; append_('TaxCategories', { TaxCatID: tc, Name: 'Test 15 incl', RateBps: 1500, IsActive: true });
+    var p = mkProd({ sellingPrice: 100000 }); update_('Products', findRow_('Products', 'ProductID', p), { TaxCatID: tc, PriceMode: 'INCLUSIVE' }); stock(p, 10000, 100000); setVat(true, false);
+    try { var b = snap(), r = sell({ items: [{ productId: p, qty: 1000 }], payments: cash(100000) }), a = snap();
+      eq(r.total, 100000, 'total'); eq(r.vatTotal, 13043, 'vat'); eq(b['4100'] - a['4100'], 86957, 'revenue net'); eq(b['2210'] - a['2210'], 13043, 'vat payable'); } finally { setVat(false, false); } return true;
+  });
+  t('S7 Line + invoice discount with VAT: journal balances, discount account and VAT correct', function () {
+    var tc = 'TAX-D' + tag; append_('TaxCategories', { TaxCatID: tc, Name: 'Test 15 d', RateBps: 1500, IsActive: true });
+    var p = mkProd({ sellingPrice: 100000 }); update_('Products', findRow_('Products', 'ProductID', p), { TaxCatID: tc }); stock(p, 10000, 100000); setVat(true, false);
+    try { var b = snap(), r = sell({ items: [{ productId: p, qty: 2000, discount: 20000 }], invoiceDiscount: 10000, payments: cash(195500) }), a = snap();
+      eq(r.total, 195500, 'total'); eq(r.vatTotal, 25500, 'vat'); eq(a['4300'] - b['4300'], 30000, 'discount account'); eq(b['4100'] - a['4100'], 200000, 'revenue gross of discount'); eq(b['2210'] - a['2210'], 25500, 'vat payable'); } finally { setVat(false, false); }
+    var rc = reconcile_(txnsSince_(suiteStart)); if (!rc.ok) throw new Error('Reconcile reports: ' + rc.issues.join(' | ')); return true;
+  });
+  t('S8 Receipt, AUTO: oldest invoice first. Bills 3,000 / 2,000 / 4,000, pay 6,000', function () {
+    var c = cust(), s = [300000, 200000, 400000].map(function (amt) { var p = mkProd({ sellingPrice: amt }); stock(p, 5000, 100); return sell({ customerId: c, items: [{ productId: p, qty: 1000 }], payments: [] }); });
+    eq(Customers_list(A, { search: 'Cust' }).filter(function (x) { return x.customerId === c; })[0].outstanding, 900000, 'outstanding before');
+    var r = receive(c, cash(600000)); eq(r.allocations.length, 3, 'allocations');
+    eq(Number(sale(s[0].saleId).Paid), 300000, 'bill 1 paid'); eq(sale(s[0].saleId).PayStatus, 'PAID', 'bill 1'); eq(sale(s[1].saleId).PayStatus, 'PAID', 'bill 2');
+    eq(Number(sale(s[2].saleId).Paid), 100000, 'bill 3 paid'); eq(Number(sale(s[2].saleId).Due), 300000, 'bill 3 due'); eq(sale(s[2].saleId).PayStatus, 'PARTIAL', 'bill 3');
+    return eq(Customers_get(A, { customerId: c }).customer.outstanding, 300000, 'outstanding after');
+  });
+  t('S9 Receipt, MANUAL: chosen bills only; over-allocation, wrong customer, bad total, overpayment refused', function () {
+    var c = cust(), other = cust(), p1 = mkProd({ sellingPrice: 300000 }), p2 = mkProd({ sellingPrice: 200000 }); stock(p1, 5000, 100); stock(p2, 5000, 100);
+    var s1 = sell({ customerId: c, items: [{ productId: p1, qty: 1000 }], payments: [] }), s2 = sell({ customerId: c, items: [{ productId: p2, qty: 1000 }], payments: [] });
+    var o = sell({ customerId: other, items: [{ productId: p2, qty: 1000 }], payments: [] });
+    fails(function () { receive(c, cash(250000), { mode: 'MANUAL', allocations: [{ billId: s2.saleId, amount: 250000 }] }); }, 'BAD_ALLOCATION');
+    fails(function () { receive(c, cash(250000), { mode: 'MANUAL', allocations: [{ billId: o.saleId, amount: 250000 }] }); }, 'BAD_ALLOCATION');
+    fails(function () { receive(c, cash(250000), { mode: 'MANUAL', allocations: [{ billId: s2.saleId, amount: 200000 }] }); }, 'ALLOCATION_MISMATCH');
+    fails(function () { receive(c, cash(600000)); }, 'OVERPAYMENT');
+    receive(c, cash(250000), { mode: 'MANUAL', allocations: [{ billId: s2.saleId, amount: 200000 }, { billId: s1.saleId, amount: 50000 }] });
+    eq(sale(s2.saleId).PayStatus, 'PAID', 'chosen bill'); eq(Number(sale(s1.saleId).Paid), 50000, 'second chosen'); return eq(Number(sale(s1.saleId).Due), 250000, 'remaining');
+  });
+  t('S10 Split receipt: BDT 1,000 = bank 600 + Nagad 400 post to their own accounts', function () {
+    var c = cust(), p = mkProd({ sellingPrice: 100000 }); stock(p, 5000, 100); sell({ customerId: c, items: [{ productId: p, qty: 1000 }], payments: [] }); var b = snap();
+    receive(c, [{ method: 'BANK', amount: 60000 }, { method: 'NAGAD', amount: 40000 }]); var a = snap();
+    eq(a['1020'] - b['1020'], 60000, 'bank'); eq(a['1040'] - b['1040'], 40000, 'nagad'); return eq(a['1100'] - b['1100'], -100000, 'receivable');
+  });
+  t('S11 Reversals: sale with later receipt is blocked; reverse receipt, then sale: stock and ledger restored', function () {
+    var c = cust(), p = mkProd({ sellingPrice: 300000 }); stock(p, 5000, 150000); var b = snap();
+    var s = sell({ customerId: c, items: [{ productId: p, qty: 1000 }], payments: cash(100000) }), r = receive(c, cash(50000));
+    fails(function () { Doc_reverse(A, { txnId: s.txnId, reason: 'Wrong customer' }, { requestKey: key() }); }, 'CANNOT_REVERSE');
+    Doc_reverse(A, { txnId: r.txnId, reason: 'Receipt entered twice' }, { requestKey: key() }); eq(Number(sale(s.saleId).Due), 200000, 'due restored');
+    Doc_reverse(A, { txnId: s.txnId, reason: 'Wrong customer' }, { requestKey: key() }); var a = snap();
+    ['1010', '1100', '1200', '4100', '5100'].forEach(function (k) { eq(a[k], b[k], 'account ' + k); });
+    return eq(sale(s.saleId).Status, 'REVERSED', 'sale marked reversed');
+  });
+  t('S12 Same requestKey twice: one sale, stock deducted once', function () {
+    var p = mkProd(); stock(p, 10000, 100000); var k = key(), body = { items: [{ productId: p, qty: 2000 }], payments: cash(30000) };
+    var a = sell(body, A, k), b = sell(body, A, k); eq(a.saleId, b.saleId, 'sale id'); return eq(Inventory_list(A, { includeInactive: true }).filter(function (x) { return x.productId === p; })[0].qty, 8000, 'qty');
+  });
+  t('S13 Customers: Bangladesh phone rules, walk-in protected, search, cannot disable while owing', function () {
+    eq(Customers_create(A, { name: 'Phone Test', phone: '+8801812345678' }).phone, '01812345678', 'normalised');
+    fails(function () { Customers_create(A, { name: 'Bad Phone', phone: '12345' }); }, 'BAD_INPUT'); fails(function () { Customers_update(A, { customerId: WALK_IN, name: 'Hacked' }); }, 'PROTECTED');
+    fails(function () { Customers_setActive(A, { customerId: WALK_IN, isActive: false }); }, 'PROTECTED');
+    var c = cust({ name: 'Owes Money ' + tag }), p = mkProd({ sellingPrice: 10000 }); stock(p, 5000, 100); sell({ customerId: c, items: [{ productId: p, qty: 1000 }], payments: [] });
+    fails(function () { Customers_setActive(A, { customerId: c, isActive: false }); }, 'HAS_BALANCE'); return eq(Customers_list(A, { search: 'owes money ' + tag }).length, 1, 'search');
+  });
+  t('S14 Staff: can sell and take payments; cannot change price, reverse, or see COGS', function () {
+    var token = tok('zt_sale' + tag, 'STAFF'), p = mkProd(); stock(p, 10000, 100000);
+    function call(a, pl) { return dispatch_({ action: a, payload: pl, token: token, requestKey: key(), apiVersion: API_VERSION }); }
+    var ok = call('createSale', { items: [{ productId: p, qty: 1000 }], payments: cash(15000) }); eq(ok.ok, true, 'staff sale'); eq(call('createSale', { items: [{ productId: p, qty: 1000, unitPrice: 100 }], payments: cash(100) }).code, 'FORBIDDEN', 'price override');
+    eq(call('reverseDocument', { txnId: 'x', reason: 'abcdef' }).code, 'FORBIDDEN', 'reverse'); eq(call('setCustomerActive', {}).code, 'FORBIDDEN', 'disable');
+    var l = call('listSales', {}); eq(l.ok, true, 'list'); eq('cogsTotal' in l.data[0], false, 'no cogs for staff'); return eq(call('getSale', { saleId: ok.data.saleId }).data.items[0].lineCogs, undefined, 'no line cogs');
+  });
+  t('S15 Crash after commit during a receipt: bill caches are rolled forward; retry never double-posts', function () {
+    var c = cust(), p = mkProd({ sellingPrice: 300000 }); stock(p, 5000, 100); var s = sell({ customerId: c, items: [{ productId: p, qty: 1000 }], payments: [] }), k = key();
+    TEST_CRASH_AT = 'afterCommit'; fails(function () { receive(c, cash(100000), {}, A, k); }, 'SIMULATED_CRASH'); TEST_CRASH_AT = '';
+    withLock_(function () { recoverInterrupted_(); }); eq(Number(sale(s.saleId).Paid), 100000, 'paid after recovery'); eq(sale(s.saleId).PayStatus, 'PARTIAL', 'status');
+    receive(c, cash(100000), {}, A, k); return eq(Number(sale(s.saleId).Paid), 100000, 'not doubled');
+  });
+  t('S17 Quote shows the exact total the sale will post (VAT + discounts) and writes nothing', function () {
+    var tc = 'TAX-Q' + tag; append_('TaxCategories', { TaxCatID: tc, Name: 'Test 15 q', RateBps: 1500, IsActive: true });
+    var p = mkProd({ sellingPrice: 100000 }); update_('Products', findRow_('Products', 'ProductID', p), { TaxCatID: tc }); stock(p, 10000, 100000); setVat(true, false);
+    try {
+      var reg = sheet_('TxnRegistry').getLastRow(), body = { items: [{ productId: p, qty: 2000, discount: 20000 }], invoiceDiscount: 10000 }, q = Sales_quote(A, body);
+      eq(sheet_('TxnRegistry').getLastRow(), reg, 'quote wrote nothing'); eq(q.total, 195500, 'quoted total');
+      var r = sell(Object.assign({ payments: cash(q.total) }, body)); eq(r.total, q.total, 'posted = quoted'); eq(r.vatTotal, q.vatTotal, 'vat');
+    } finally { setVat(false, false); }
+    fails(function () { Sales_quote(A, { items: [{ productId: p, qty: 99999999 }] }); }, 'INSUFFICIENT_STOCK');
+    return eq(Payments_methods().length >= 4, true, 'payment methods listed');
+  });
+  t('S16 Reconciliation is clean after all sales activity (ledger, stock, bills)', function () { var r = reconcile_(txnsSince_(suiteStart)); if (!r.ok) throw new Error(r.issues.join('; ')); return true; });
+
+  var failed = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  KEEP_CACHE_ = false;
+  ui.alert('Sales tests: ' + (results.length - failed) + ' passed, ' + failed + ' failed\n\n' + results.join('\n') + (bookNote_() ? '\n\n' + bookNote_() : ''));
+}

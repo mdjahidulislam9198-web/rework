@@ -1,0 +1,78 @@
+/**
+ * ═══ AccountingTests.gs: PHASE 5a TEST SUITE (reports, accounts, expenses) ═══
+ * RUN: spreadsheet menu → Store Setup → Run Phase 5a accounting tests. TEST database only.
+ * Compares figures before and after, so existing data does not disturb the results.
+ */
+function runAccountingTests() {
+  var ui = SpreadsheetApp.getUi();
+  if (props_().getProperty('MODE') !== 'TEST') { ui.alert('Refused: accounting tests run only on a TEST database.'); return; }
+  KEEP_CACHE_ = true; cleanTestDebris_();
+  var suiteStart = lastRow_('TxnRegistry');
+  var results = [], tag = String(Date.now()).slice(-6), n = 0, A = { user: { Role: 'ADMIN', Username: 'zt' } };
+  function t(name, fn) { try { var r = fn(); results.push((r === false ? 'FAIL  ' : 'PASS  ') + name); } catch (e) { results.push('FAIL  ' + name + ' → ' + (e.code ? e.code + ': ' : '') + e.message); } }
+  function key() { return 'ac' + tag + '-' + (++n); }
+  function eq(a, b, w) { if (a !== b) throw new Error((w || 'value') + ': expected ' + b + ', got ' + a); return true; }
+  function fails(fn, code) { try { fn(); } catch (e) { if (e.code === code) return true; throw new Error('expected ' + code + ' but got ' + (e.code || e.message)); } throw new Error('expected ' + code + ' but nothing failed'); }
+  var today = todayDhaka_(), yesterday = addDays_(today, -1);
+  function cash() { return Report_ledger(A, { account: '1010' }).closing; }
+  function profit(from, to) { return Report_profitLoss(A, { from: from, to: to }).netProfit; }
+  function gap() { var r = Report_trialBalance(A, {}); return r.totalDebit - r.totalCredit; }
+  function sheetGap() { var r = Report_balanceSheet(A, {}); return r.totalAssets - r.totalLiabilities - r.totalEquity; }
+  var cat, first, k = key();
+
+  t('C1 Expense category: created, duplicate refused, wrong account refused', function () {
+    cat = ExpenseCategories_create(A, { name: 'Test category ' + tag }).categoryId;
+    fails(function () { ExpenseCategories_create(A, { name: 'test CATEGORY ' + tag }); }, 'DUPLICATE');
+    return fails(function () { ExpenseCategories_create(A, { name: 'Bad ' + tag, accountCode: '1010' }); }, 'BAD_ACCOUNT');
+  });
+  t('C2 Expense of BDT 500: cash down, profit down, Trial Balance and Balance Sheet still agree', function () {
+    var c = cash(), p = profit(), g = gap(), s = sheetGap();
+    first = Expenses_create(A, { categoryId: cat, amount: 50000, method: 'CASH', description: 'Test expense' }, { requestKey: k });
+    eq(cash() - c, -50000, 'cash'); eq(profit() - p, -50000, 'profit'); eq(gap(), g, 'trial balance'); return eq(sheetGap(), s, 'balance sheet');
+  });
+  t('C3 Same requestKey twice posts one expense', function () {
+    var again = Expenses_create(A, { categoryId: cat, amount: 50000, method: 'CASH', description: 'Test expense' }, { requestKey: k });
+    eq(again.txnId, first.txnId, 'transaction'); return eq(Expenses_list(A, { categoryId: cat }).count, 1, 'expenses');
+  });
+  t('C4 Bad expenses are refused and write nothing', function () {
+    var rows = lastRow_('TxnRegistry'), ok = { categoryId: cat, amount: 100, method: 'CASH', description: 'Test expense' };
+    function bad(change, code) { return fails(function () { Expenses_create(A, Object.assign({}, ok, change), { requestKey: key() }); }, code); }
+    bad({ amount: 0 }, 'BAD_INPUT'); bad({ method: 'PAYPAL' }, 'BAD_METHOD'); bad({ categoryId: 'EXC-999' }, 'NOT_FOUND'); bad({ date: '2999-01-01' }, 'BAD_DATE');
+    return eq(lastRow_('TxnRegistry'), rows, 'registry rows');
+  });
+  t('C5 Date ranges: a backdated expense counts yesterday, not today only', function () {
+    var y = profit(yesterday, yesterday), d = profit(today, today), open = Report_ledger(A, { account: '1010', from: today }).opening;
+    Expenses_create(A, { date: yesterday, categoryId: cat, amount: 20000, method: 'CASH', description: 'Backdated test' }, { requestKey: key() });
+    eq(profit(yesterday, yesterday) - y, -20000, 'yesterday'); eq(profit(today, today), d, 'today unchanged');
+    return eq(Report_ledger(A, { account: '1010', from: today }).opening - open, -20000, 'opening balance');
+  });
+  t('C6 Reversal: cash restored, expense marked REVERSED, journal viewer links both entries', function () {
+    var c = cash(), total = Expenses_list(A, { categoryId: cat }).total;
+    Doc_reverse(A, { txnId: first.txnId, reason: 'Entered twice by mistake' }, { requestKey: key() });
+    eq(cash() - c, 50000, 'cash'); var list = Expenses_list(A, { categoryId: cat }); eq(list.total - total, -50000, 'total');
+    eq(list.rows.filter(function (r) { return r.expenseId === first.expenseId; })[0].status, 'REVERSED', 'status');
+    var j = Report_journals(A, { search: first.expenseId }).rows; eq(j.length, 2, 'journals'); eq(j[0].isReversal, true, 'reversal'); return eq(j[0].reverses, j[1].journalId, 'link');
+  });
+  t('C7 Accounts: add, rename, disable; system account and wrong code protected', function () {
+    var used = {}; Accounts_list().forEach(function (a) { used[a.code] = 1; });
+    var code = 5900; while (used[code]) code++; code = String(code);
+    Accounts_create(A, { code: code, name: 'Test account ' + tag, type: 'EXPENSE' });
+    Accounts_update(A, { code: code, name: 'Renamed account ' + tag }); Accounts_update(A, { code: code, isActive: false });
+    fails(function () { Accounts_update(A, { code: '1010', isActive: false }); }, 'PROTECTED');
+    fails(function () { Accounts_create(A, { code: '1999', name: 'Wrong ' + tag, type: 'EXPENSE' }); }, 'BAD_INPUT');
+    return eq(Accounts_list().filter(function (a) { return a.code === code; })[0].isActive, false, 'disabled');
+  });
+  t('C8 All 12 accounting and expense actions are Admin only', function () {
+    var all = actions_();
+    ['trialBalance', 'profitLoss', 'balanceSheet', 'generalLedger', 'listJournals', 'listAccounts', 'createAccount', 'updateAccount', 'listExpenseCategories', 'createExpenseCategory', 'createExpense', 'listExpenses']
+      .forEach(function (a) { eq(String(all[a] && all[a].roles), 'ADMIN', a); });
+    return true;
+  });
+  t('C9 Reconciliation of this suite is clean', function () { var r = reconcile_(txnsSince_(suiteStart)); if (!r.ok) throw new Error(r.issues.join('; ')); return true; });
+
+  var row = cat && findRow_('ExpenseCategories', 'CategoryID', cat);          // hide the test category from the dropdown
+  if (row) update_('ExpenseCategories', row, { IsActive: false });
+  KEEP_CACHE_ = false;
+  var failed = results.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+  ui.alert('Accounting tests: ' + (results.length - failed) + ' passed, ' + failed + ' failed\n\n' + results.join('\n') + (bookNote_() ? '\n\n' + bookNote_() : ''));
+}

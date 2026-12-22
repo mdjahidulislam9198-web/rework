@@ -1,0 +1,221 @@
+/**
+ * ═══ Setup.gs: ONE-CLICK DATABASE SETUP ═══
+ * WHAT:      Adds a "Store Setup" menu to the spreadsheet. Creates every sheet, the Chart of
+ *            Accounts, payment methods, settings, Drive folders, the secret PEPPER, and the first Admin.
+ * SAFE TO RE-RUN: it only creates what is missing. It never overwrites data and never changes the PEPPER
+ *            (changing the PEPPER would invalidate every password).
+ * MODES:     Use one spreadsheet as TEST (for experiments and the test suite) and a separate one as LIVE.
+ */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Store Setup')
+    .addItem('1. Set up database', 'setupDatabase')
+    .addItem('2. Create first Admin', 'createFirstAdmin')
+    .addItem('3. Show status', 'showStatus')
+    .addItem('Verify installation (are all files up to date?)', 'verifyInstall')
+    .addItem('Emergency: reset a user\'s password', 'emergencyReset')
+    .addItem('Check books now (reconcile)', 'showReconcile')
+    .addItem('Reset TEST data (erases all transactions)', 'resetTestData')
+    .addSeparator()
+    .addItem('Run Phase 1 self-test (TEST only)', 'runPhase1SelfTest')
+    .addItem('Run Phase 2 engine tests (TEST only)', 'runEngineTests')
+    .addItem('Run Phase 2b inventory tests (TEST only)', 'runInventoryTests')
+    .addItem('Run Phase 3a sales tests, part 1 (TEST only)', 'runSalesTestsPart1')
+    .addItem('Run Phase 3a sales tests, part 2 (TEST only)', 'runSalesTestsPart2')
+    .addItem('Run Phase 3c invoice tests (TEST only)', 'runInvoiceTests')
+    .addItem('Run Phase 3d statement tests (TEST only)', 'runStatementTests')
+    .addItem('Run Phase 4 purchase tests (TEST only)', 'runPurchaseTests')
+    .addItem('Run Phase 5a accounting tests (TEST only)', 'runAccountingTests')
+    .addItem('Run opening balance tests (TEST only)', 'runOpeningTests')
+    .addItem('Run sales return tests (TEST only)', 'runReturnsTests')
+    .addItem('Run vendor return tests (TEST only)', 'runPurchaseReturnTests')
+    .addToUi();
+}
+
+// ═══ SECTION: 1. Set up database ═══
+function setupDatabase() {
+  var ui = SpreadsheetApp.getUi(), P = props_();
+  if (!P.getProperty('MODE')) {
+    var r = ui.prompt('Database mode', 'Type TEST or LIVE for this spreadsheet.\n' +
+      'TEST = for experiments and testing. LIVE = your real business data (use a separate spreadsheet):', ui.ButtonSet.OK_CANCEL);
+    if (r.getSelectedButton() !== ui.Button.OK) return;
+    var mode = r.getResponseText().trim().toUpperCase();
+    if (mode !== 'TEST' && mode !== 'LIVE') { ui.alert('Please type exactly TEST or LIVE.'); return; }
+    P.setProperty('MODE', mode);
+  }
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ss.setSpreadsheetTimeZone('Asia/Dhaka');            // business dates follow Bangladesh time
+  P.setProperty('SPREADSHEET_ID', ss.getId());
+  if (!P.getProperty('PEPPER')) P.setProperty('PEPPER', randHex_(3));   // secret; never in a sheet
+
+  // Sheets + headers + text formats
+  var created = [];
+  Object.keys(SCHEMA).forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) { sh = ss.insertSheet(name); created.push(name); }
+    var c = cols_(name);
+    if (sh.getLastRow() === 0) {
+      sh.getRange(1, 1, 1, c.length).setValues([c]).setFontWeight('bold').setBackground('#e8eaed');
+      sh.setFrozenRows(1);
+      c.forEach(function (col, i) {
+        if (TEXT_COLUMN_PATTERN.test(col)) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+      });
+    }
+  });
+  var blank = ss.getSheetByName('Sheet1');
+  if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
+
+  // Settings values are kept as plain text so Sheets cannot reinterpret e.g. "30,60,90" as a number
+  ss.getSheetByName('Settings').getRange(1, 2, ss.getSheetByName('Settings').getMaxRows(), 1).setNumberFormat('@');
+
+  // Starting data (only into empty sheets)
+  seed_('Settings', DEFAULT_SETTINGS);
+  seed_('Accounts', DEFAULT_ACCOUNTS);
+  seed_('PaymentMethods', DEFAULT_PAYMENT_METHODS);
+  seed_('ExpenseCategories', DEFAULT_EXPENSE_CATEGORIES);
+  seed_('TaxCategories', DEFAULT_TAX_CATEGORIES);
+  seed_('Counters', DEFAULT_COUNTERS);
+  repairAccounts_();                                 // fixes accounts seeded by the first version (IsActive was blank)
+  seed_('Customers', [['CUS-000001', 'Walk-in Customer', '', '', 0, 'Default customer for cash sales', true]]);
+
+  // Protect ledger sheets against accidental typing (warning only; the owner can still edit)
+  PROTECTED_SHEETS.forEach(function (n) {
+    var sh = ss.getSheetByName(n);
+    if (sh && sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).length === 0)
+      sh.protect().setWarningOnly(true).setDescription('System-managed. Edit through the app.');
+  });
+
+  // Drive folders (private to your Google account)
+  if (!P.getProperty('FOLDER_ROOT')) {
+    var root = DriveApp.createFolder('Electrical Store (' + P.getProperty('MODE') + ')');
+    P.setProperty('FOLDER_ROOT', root.getId());
+    P.setProperty('FOLDER_INVOICES', root.createFolder('Invoices').getId());
+    P.setProperty('FOLDER_BACKUPS', root.createFolder('Backups').getId());
+  }
+  dropAllCaches_();
+  ui.alert('Setup complete (' + P.getProperty('MODE') + ').\nSheets created: ' + (created.length || 'none (already existed)') +
+    '\n\nNext: Store Setup → 2. Create first Admin.');
+}
+// Phase 1 seeded accounts without an IsActive value. Safe to run repeatedly.
+function repairAccounts_() {
+  readAll_('Accounts').forEach(function (a) { if (a.IsActive === '') update_('Accounts', a._row, { IsActive: true }); });
+}
+function seed_(name, rows) {
+  var sh = sheet_(name);
+  if (sh.getLastRow() > 1) return;
+  sh.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+}
+
+// ═══ SECTION: 2. Create first Admin ═══
+function createFirstAdmin() {
+  var ui = SpreadsheetApp.getUi();
+  if (readAll_('Users').some(function (u) { return u.Role === 'ADMIN'; })) {
+    ui.alert('An Admin already exists. Use the app\'s user screen (or "Reset" from an existing Admin) instead.'); return;
+  }
+  var u = ui.prompt('First Admin', 'Username (3-30 letters/digits, e.g. owner):', ui.ButtonSet.OK_CANCEL);
+  if (u.getSelectedButton() !== ui.Button.OK) return;
+  var n = ui.prompt('First Admin', 'Full name:', ui.ButtonSet.OK_CANCEL);
+  if (n.getSelectedButton() !== ui.Button.OK) return;
+  try {
+    var res = withLock_(function () { return createUser_(u.getResponseText(), n.getResponseText(), 'ADMIN', 'setup'); });
+    ui.alert('Admin created.\n\nUsername: ' + res.username + '\nSETUP CODE: ' + res.setupCode +
+      '\n\nWrite this code down NOW. It is shown once and expires in 24 hours. On the login page, choose ' +
+      '"First time? Activate account", enter the username, this code, and choose your password.');
+  } catch (e) { ui.alert('Could not create admin: ' + e.message); }
+}
+
+// ═══ SECTION: Emergency access ═══
+// If the only Admin forgets the password or the 24-hour setup code expires, nobody could log in.
+// Run from the spreadsheet by its owner: issues a new one-time code for any user.
+function emergencyReset() {
+  var ui = SpreadsheetApp.getUi();
+  var u = ui.prompt('Emergency reset', 'Username to reset:', ui.ButtonSet.OK_CANCEL);
+  if (u.getSelectedButton() !== ui.Button.OK) return;
+  var user = findBy_('Users', 'Username', normUser_(u.getResponseText()));
+  if (!user) { ui.alert('No such user.'); return; }
+  var res = Auth_resetSetupCode({ user: { Username: 'setup' } }, { userId: user.UserID });
+  ui.alert('New setup code for ' + user.Username + ':\n' + res.setupCode + '\n\nValid 24 hours. Their old password no longer works.');
+}
+
+// ═══ SECTION: Verify installation ═══
+// Checks that every script file in THIS project holds the latest code: each expected function must exist, every API
+// action must be registered, and two behaviours that older versions got wrong are tested. It changes nothing.
+function verifyInstall() {
+  var groups = {
+    Config: ['cols_'], Db: ['props_', 'sheet_', 'load_', 'lastRow_', 'readAll_', 'findAllRows_', 'append_', 'appendMany_', 'update_', 'withLock_', 'nextId_', 'flushCounters_', 'audit_', 'textCell_', 'dropAllCaches_'],
+    Auth: ['Auth_login', 'Auth_activateAccount', 'Settings_get', 'Settings_update', 'createUser_'], Money: ['mulDiv_', 'decimalProduct_', 'lineAmount_', 'cogs_', 'vatExclusive_', 'vatInclusive_'],
+    Engine: ['postTxn_', 'writeTxn_', 'reverseTxn_', 'recoverInterrupted_', 'reconcile_', 'rebuildBills_', 'ledgerBalances_', 'statusMap_'],
+    Inventory: ['Inventory_list', 'Inventory_create', 'Inventory_adjust', 'Inventory_valuation', 'unitText_'], Payments: ['Payments_receive', 'Payments_methods', 'openBills_', 'normalizePayLines_'],
+    Customers: ['Customers_list', 'Customers_get', 'Customers_create', 'outstandingMap_', 'normPhone_'], Sales: ['Sales_create', 'Sales_quote', 'saleCalc_', 'Sales_list', 'Sales_get', 'Doc_reverse'],
+    Invoice: ['Invoice_get', 'invoiceHtml_', 'bdtText_'], Statements: ['Customers_statement', 'Customers_statementPdf', 'Receivables_aging', 'statementHtml_', 'partyStatement_', 'Payables_aging', 'Vendors_statement'],
+    Vendors: ['Vendors_list', 'Vendors_create', 'Vendors_pay', 'Vendors_payables', 'openPurchaseBills_'], Purchases: ['Purchases_create', 'Purchases_quote', 'purchaseCalc_', 'Purchases_list', 'Purchases_get'],
+    Setup: ['setupDatabase', 'resetTestData', 'showReconcile', 'emergencyReset'],
+    Tests: ['runPhase1SelfTest'], EngineTests: ['runEngineTests', 'txnsSince_', 'bookNote_', 'cleanTestDebris_'], InventoryTests: ['runInventoryTests'],
+    SalesTests: ['runSalesTestsPart1', 'runSalesTestsPart2'], InvoiceTests: ['runInvoiceTests'], StatementTests: ['runStatementTests'], PurchaseTests: ['runPurchaseTests'],
+    Accounting: ['Report_trialBalance', 'Report_profitLoss', 'Report_balanceSheet', 'Report_ledger', 'Report_journals', 'Accounts_create', 'Accounts_update'],
+    Expenses: ['Expenses_create', 'Expenses_list', 'ExpenseCategories_create'], AccountingTests: ['runAccountingTests']
+  };
+  var lines = [], bad = 0;
+  Object.keys(groups).forEach(function (g) {
+    var miss = groups[g].filter(function (n) { try { return eval('typeof ' + n) !== 'function'; } catch (e) { return true; } });
+    if (miss.length) { bad++; lines.push('✗ ' + g + ': missing ' + miss.join(', ') + '  → paste the latest ' + g + ' file'); } else lines.push('✓ ' + g);
+  });
+  var wanted = ['ping', 'getLoginParams', 'login', 'activateAccount', 'logout', 'me', 'changePassword', 'getSettings', 'updateSettings', 'listUsers', 'createUser', 'resetSetupCode', 'setUserActive', 'runReconcile',
+    'listProducts', 'getProductHistory', 'createProduct', 'updateProduct', 'setProductActive', 'adjustStock', 'inventoryValuation', 'listCustomers', 'getCustomer', 'customerOpenBills', 'createCustomer',
+    'updateCustomer', 'setCustomerActive', 'createSale', 'quoteSale', 'listPaymentMethods', 'listSales', 'getSale', 'receivePayment', 'reverseDocument', 'getInvoice', 'getStatement', 'getStatementPdf', 'receivablesAging',
+    'listVendors', 'getVendor', 'createVendor', 'updateVendor', 'setVendorActive', 'payVendor', 'vendorPayables', 'getVendorStatement', 'getVendorStatementPdf', 'payablesAging', 'quotePurchase', 'createPurchase', 'listPurchases', 'getPurchase',
+    'trialBalance', 'profitLoss', 'balanceSheet', 'generalLedger', 'listJournals', 'listAccounts', 'createAccount', 'updateAccount', 'listExpenseCategories', 'createExpenseCategory', 'createExpense', 'listExpenses'];
+  try {
+    var have = actions_(), missing = wanted.filter(function (a) { return !Object.prototype.hasOwnProperty.call(have, a); });
+    if (missing.length) { bad++; lines.push('✗ Code: API actions missing: ' + missing.join(', ') + '  → paste the latest Code file'); } else lines.push('✓ Code: all ' + wanted.length + ' API actions registered');
+  } catch (e) { bad++; lines.push('✗ Code: ' + e.message); }
+  try {
+    if (mulDiv_(100000000000000, 1000000000, 3000000000) !== 33333333333333) { bad++; lines.push('✗ Money: old version (large amounts are not exact)'); }
+    if (reconcile_.length !== 1) { bad++; lines.push('✗ Engine: old version of reconcile_'); }
+  } catch (e) { bad++; lines.push('✗ Behaviour check failed: ' + e.message); }
+  SpreadsheetApp.getUi().alert((bad ? 'PROBLEMS FOUND (' + bad + ')' : 'ALL FILES ARE UP TO DATE') + '\n\n' + lines.join('\n') +
+    '\n\nRemember: after changing any file, Deploy → Manage deployments → pencil → New version.');
+}
+
+// ═══ SECTION: Check the books ═══
+// Shows every problem found. Stock caches are repaired automatically; ledger problems are only REPORTED.
+function showReconcile() {
+  var r = reconcile_();
+  SpreadsheetApp.getUi().alert((r.ok ? 'Books are consistent.' : 'PROBLEMS FOUND:\n\n' + r.issues.join('\n')) +
+    (r.repaired.length ? '\n\nRepaired automatically:\n' + r.repaired.join('\n') : ''));
+}
+
+// ═══ SECTION: Reset TEST data ═══
+// TEST databases only. Erases every transaction and puts stock back to zero. Products, customers, users, settings,
+// chart of accounts and payment methods are kept. Also what you run before go-live (on the LIVE copy you start fresh).
+function resetTestData() {
+  var ui = SpreadsheetApp.getUi(), P = props_();
+  if (P.getProperty('MODE') !== 'TEST') { ui.alert('Refused: this only works on a TEST database.'); return; }
+  var r = ui.prompt('Reset TEST data', 'This ERASES every transaction in this TEST database: sales, purchases, payments, journals, stock movements and the audit log. ' +
+    'Products and customers are kept, but all stock goes back to zero.\n\nType RESET to continue:', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK || r.getResponseText().trim() !== 'RESET') { ui.alert('Cancelled. Nothing was changed.'); return; }
+  withLock_(function () {
+    ['StockMovements', 'Sales', 'SaleItems', 'Purchases', 'PurchaseItems', 'Payments', 'PaymentLines', 'PaymentAllocations', 'StockAdjustments',
+      'StockAdjustmentItems', 'Expenses', 'Journals', 'JournalLines', 'TxnRegistry', 'Returns', 'ReturnItems', 'AuditLog'].forEach(function (n) {
+      var sh = sheet_(n), last = sh.getLastRow();
+      if (last > 1) sh.getRange(2, 1, last - 1, cols_(n).length).clearContent();
+    });
+    var ps = sheet_('Products'), pl = ps.getLastRow(), pc = cols_('Products');
+    if (pl > 1) { ps.getRange(2, pc.indexOf('QtyOnHand') + 1, pl - 1, 1).setValue(0); ps.getRange(2, pc.indexOf('InventoryValue') + 1, pl - 1, 1).setValue(0); }
+    var ct = sheet_('Counters'), cv = ct.getRange(2, 1, ct.getLastRow() - 1, 2).getValues(), again = ['TXN', 'JNL', 'MOV', 'SAL', 'INV', 'PUR', 'PAY', 'EXP', 'ADJ', 'RET'];
+    cv.forEach(function (row) { if (again.indexOf(String(row[0])) >= 0) row[1] = 1; });
+    ct.getRange(2, 2, cv.length, 1).setValues(cv.map(function (row) { return [row[1]]; }));
+    props_().setProperty('LAST_CLEAN_ROW', '1');
+  });
+  dropAllCaches_();
+  ui.alert('TEST data cleared. Counters restart at 1 and all stock is zero. Run "Check books now" to confirm, then run the tests.');
+}
+
+// ═══ SECTION: 3. Status ═══
+function showStatus() {
+  var P = props_();
+  SpreadsheetApp.getUi().alert('Mode: ' + (P.getProperty('MODE') || 'not set') +
+    '\nDatabase ready: ' + !!P.getProperty('SPREADSHEET_ID') +
+    '\nSecret pepper present: ' + !!P.getProperty('PEPPER') +
+    '\nDrive folder present: ' + !!P.getProperty('FOLDER_ROOT') +
+    '\nUsers: ' + (P.getProperty('SPREADSHEET_ID') ? readAll_('Users').length : 0));
+}
