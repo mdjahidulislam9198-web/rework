@@ -40,6 +40,34 @@ type DashboardData = {
   errors: string[];
 };
 
+type SalesAnalyticsData = {
+  from?: string;
+  to?: string;
+  totalSales?: number;
+  grossSales?: number;
+  totalReturns?: number;
+  invoiceCount?: number;
+  averageSale?: number;
+  trend?: Array<{
+    date: string;
+    sales?: number;
+    totalSales?: number;
+    amount?: number;
+  }>;
+  topProducts?: Array<{
+    productId?: string;
+    name?: string;
+    productName?: string;
+    qty?: number;
+    netQty?: number;
+    quantity?: number;
+    revenue?: number;
+    netSales?: number;
+  }>;
+};
+
+type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly';
+
 const EMPTY: DashboardData = {
   todaySales: null,
   todayCount: null,
@@ -80,6 +108,20 @@ function netSale(sale: Sale) {
   );
 }
 
+function dateValue(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDate(value: string, days: number) {
+  const date = new Date(`${value}T12:00:00`);
+  date.setDate(date.getDate() + days);
+  return dateValue(date);
+}
+
 function Metric({
   label,
   value,
@@ -94,9 +136,11 @@ function Metric({
   const content = (
     <>
       <p className="text-sm font-medium text-slate-500">{label}</p>
+
       <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
         {value}
       </p>
+
       <p className="mt-1 text-xs text-slate-500">{detail}</p>
     </>
   );
@@ -127,6 +171,7 @@ function SectionTitle({
   return (
     <div className="flex items-center justify-between gap-3">
       <h3 className="font-semibold text-slate-900">{title}</h3>
+
       <Link
         to={href}
         className="text-sm font-medium text-sky-700 hover:text-sky-900"
@@ -136,6 +181,517 @@ function SectionTitle({
     </div>
   );
 }
+
+/* =========================================================
+   SALES ANALYTICS
+   Admin-only dashboard analytics component
+========================================================= */
+
+function SalesAnalytics() {
+  const today = dhakaToday();
+
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [period, setPeriod] = useState<AnalyticsPeriod>('daily');
+  const [data, setData] = useState<SalesAnalyticsData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [topLimit, setTopLimit] = useState(5);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAnalytics() {
+      setLoading(true);
+      setError('');
+
+      try {
+        const result = await call<SalesAnalyticsData>(
+          'salesDashboardAnalytics',
+          { from, to }
+        );
+
+        if (!cancelled) {
+          setData(result);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setData(null);
+          setError(
+            err?.message || 'Could not load sales analytics.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    if (from && to && from <= to && to <= today) {
+      loadAnalytics();
+    } else {
+      setLoading(false);
+      setData(null);
+      setError('Please select a valid date range.');
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to, today]);
+
+  function applyPreset(preset: string) {
+    const current = today;
+    const date = new Date(`${current}T12:00:00`);
+
+    if (preset === 'today') {
+      setFrom(current);
+      setTo(current);
+      return;
+    }
+
+    if (preset === 'yesterday') {
+      const yesterday = shiftDate(current, -1);
+      setFrom(yesterday);
+      setTo(yesterday);
+      return;
+    }
+
+    if (preset === 'week') {
+      const day = date.getDay();
+      const mondayOffset = day === 0 ? -6 : 1 - day;
+
+      setFrom(shiftDate(current, mondayOffset));
+      setTo(current);
+      return;
+    }
+
+    if (preset === 'lastWeek') {
+      const day = date.getDay();
+      const mondayOffset = day === 0 ? -6 : 1 - day;
+      const thisMonday = shiftDate(current, mondayOffset);
+
+      setFrom(shiftDate(thisMonday, -7));
+      setTo(shiftDate(thisMonday, -1));
+      return;
+    }
+
+    if (preset === 'month') {
+      setFrom(`${current.slice(0, 7)}-01`);
+      setTo(current);
+      return;
+    }
+
+    if (preset === 'lastMonth') {
+      const first = new Date(
+        date.getFullYear(),
+        date.getMonth() - 1,
+        1
+      );
+
+      const last = new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        0
+      );
+
+      setFrom(dateValue(first));
+      setTo(dateValue(last));
+      return;
+    }
+
+    if (preset === '30days') {
+      setFrom(shiftDate(current, -29));
+      setTo(current);
+    }
+  }
+
+  const dailyRows = (data?.trend || []).map(item => ({
+    date: item.date,
+    amount: Number(
+      item.sales ?? item.totalSales ?? item.amount ?? 0
+    ),
+  }));
+
+  function bucketLabel(date: string, mode: AnalyticsPeriod) {
+    if (mode === 'daily') {
+      return date.slice(5);
+    }
+
+    const parsed = new Date(`${date}T12:00:00`);
+
+    if (mode === 'monthly') {
+      return parsed.toLocaleDateString('en', {
+        month: 'short',
+        year: '2-digit',
+      });
+    }
+
+    const day = parsed.getDay();
+    const mondayOffset = day === 0 ? -6 : 1 - day;
+
+    parsed.setDate(parsed.getDate() - mondayOffset);
+
+    return `Week ${dateValue(parsed).slice(5)}`;
+  }
+
+  const chartRows = (() => {
+    const grouped = new Map<string, number>();
+
+    dailyRows.forEach(item => {
+      const label = bucketLabel(item.date, period);
+
+      grouped.set(
+        label,
+        (grouped.get(label) || 0) + item.amount
+      );
+    });
+
+    return Array.from(grouped.entries()).map(
+      ([label, amount]) => ({
+        label,
+        amount,
+      })
+    );
+  })();
+
+  const maxAmount = Math.max(
+    1,
+    ...chartRows.map(item => item.amount)
+  );
+
+  const products = (data?.topProducts || [])
+    .map((product, index) => ({
+      id:
+        product.productId ||
+        `${product.name || product.productName}-${index}`,
+
+      name:
+        product.name ||
+        product.productName ||
+        'Unnamed product',
+
+      qty: Number(
+        product.netQty ??
+        product.qty ??
+        product.quantity ??
+        0
+      ),
+
+      revenue: Number(
+        product.revenue ??
+        product.netSales ??
+        0
+      ),
+    }))
+    .filter(product => product.qty > 0)
+    .sort((a, b) => b.qty - a.qty)
+    .slice(0, topLimit);
+
+  const analyticsCard =
+    'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
+
+  return (
+    <section className="space-y-4">
+
+      {/* Analytics heading */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-sky-700">
+            BUSINESS PERFORMANCE
+          </p>
+
+          <h3 className="mt-1 text-xl font-bold text-slate-900">
+            Sales analytics
+          </h3>
+
+          <p className="mt-1 text-sm text-slate-500">
+            Understand your sales performance and best-selling products.
+          </p>
+        </div>
+
+        {loading && (
+          <span className="text-xs text-slate-400">
+            Updating analytics…
+          </span>
+        )}
+      </div>
+
+      {/* Date filters */}
+      <div className={analyticsCard}>
+        <div className="flex flex-wrap gap-2">
+          {[
+            ['today', 'Today'],
+            ['yesterday', 'Yesterday'],
+            ['week', 'This week'],
+            ['lastWeek', 'Last week'],
+            ['month', 'This month'],
+            ['lastMonth', 'Last month'],
+            ['30days', 'Last 30 days'],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => applyPreset(value)}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="text-sm text-slate-600">
+            From date
+
+            <input
+              type="date"
+              value={from}
+              max={to}
+              onChange={event => setFrom(event.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="text-sm text-slate-600">
+            To date
+
+            <input
+              type="date"
+              value={to}
+              min={from}
+              max={today}
+              onChange={event => setTo(event.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+
+        <p className="mt-3 text-xs text-slate-400">
+          Showing results from {from} to {to}
+        </p>
+      </div>
+
+      {/* Error message */}
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* Analytics summary cards */}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          {
+            label: 'Net sales',
+            value: data
+              ? bdt(Number(data.totalSales || 0))
+              : '—',
+            detail: 'After sales returns',
+          },
+          {
+            label: 'Invoices',
+            value: data
+              ? Number(data.invoiceCount || 0).toLocaleString()
+              : '—',
+            detail: 'Sales transactions',
+          },
+          {
+            label: 'Average sale',
+            value: data
+              ? bdt(Number(data.averageSale || 0))
+              : '—',
+            detail: 'Average per invoice',
+          },
+          {
+            label: 'Sales returns',
+            value: data
+              ? bdt(Number(data.totalReturns || 0))
+              : '—',
+            detail: 'Returns in selected period',
+          },
+        ].map(metric => (
+          <div key={metric.label} className={analyticsCard}>
+            <p className="text-sm font-medium text-slate-500">
+              {metric.label}
+            </p>
+
+            <p className="mt-2 text-xl font-bold tracking-tight text-slate-900">
+              {loading && !data ? '…' : metric.value}
+            </p>
+
+            <p className="mt-1 text-xs text-slate-400">
+              {metric.detail}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {/* Sales trend chart */}
+      <div className={analyticsCard}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-semibold text-slate-900">
+              Sales trend
+            </h4>
+
+            <p className="mt-1 text-xs text-slate-500">
+              Sales movement across your selected date range.
+            </p>
+          </div>
+
+          <div className="flex rounded-lg bg-slate-100 p-1">
+            {(
+              ['daily', 'weekly', 'monthly'] as AnalyticsPeriod[]
+            ).map(mode => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setPeriod(mode)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize ${
+                  period === mode
+                    ? 'bg-white text-sky-700 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {chartRows.length > 0 ? (
+          <div className="mt-6 flex h-52 items-end gap-2 overflow-x-auto pb-2">
+            {chartRows.slice(-30).map((item, index) => (
+              <div
+                key={`${item.label}-${index}`}
+                className="flex h-full min-w-8 flex-1 flex-col items-center justify-end gap-2"
+                title={`${item.label}: ${bdt(item.amount)}`}
+              >
+                <div className="flex h-full w-full items-end">
+                  <div
+                    className="w-full rounded-t-md bg-sky-500 transition-all hover:bg-sky-600"
+                    style={{
+                      height: `${Math.max(
+                        item.amount > 0 ? 4 : 0,
+                        (item.amount / maxAmount) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+
+                <span className="max-w-full truncate text-[10px] text-slate-500">
+                  {item.label}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="py-12 text-center text-sm text-slate-500">
+            {loading
+              ? 'Loading sales trend…'
+              : 'No sales data for this date range.'}
+          </p>
+        )}
+
+        {chartRows.length > 30 && (
+          <p className="mt-2 text-xs text-slate-400">
+            Showing the latest 30 chart periods.
+          </p>
+        )}
+      </div>
+
+      {/* Top-selling products */}
+      <div className={analyticsCard}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-semibold text-slate-900">
+              Top-selling products
+            </h4>
+
+            <p className="mt-1 text-xs text-slate-500">
+              Ranked by net quantity sold after returns.
+            </p>
+          </div>
+
+          <div className="flex rounded-lg bg-slate-100 p-1">
+            {[5, 10].map(limit => (
+              <button
+                key={limit}
+                type="button"
+                onClick={() => setTopLimit(limit)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  topLimit === limit
+                    ? 'bg-white text-sky-700 shadow-sm'
+                    : 'text-slate-500'
+                }`}
+              >
+                Top {limit}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {products.length > 0 ? (
+          <div className="mt-4 space-y-4">
+            {products.map((product, index) => (
+              <div key={product.id}>
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
+                      {index + 1}
+                    </span>
+
+                    <span className="truncate text-sm font-medium text-slate-800">
+                      {product.name}
+                    </span>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {qtyFmt(product.qty)}
+                    </p>
+
+                    <p className="text-xs text-slate-400">
+                      {bdt(product.revenue)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-sky-500"
+                    style={{
+                      width: `${Math.max(
+                        3,
+                        (product.qty / products[0].qty) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="py-10 text-center text-sm text-slate-500">
+            {loading
+              ? 'Loading top products…'
+              : 'No product sales found for this period.'}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+
+/* =========================================================
+   MAIN DASHBOARD
+========================================================= */
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -154,7 +710,7 @@ export default function Dashboard() {
     async function loadDashboard() {
       setLoading(true);
 
-      // These three actions are available to both Admin and Staff.
+      // These actions are available to both Admin and Staff.
       const requests: Promise<any>[] = [
         call<any[]>('listSales', {
           from: today,
@@ -173,18 +729,21 @@ export default function Dashboard() {
       if (admin) {
         requests.push(
           call<any>('receivablesAging', { asOf: today }),
+
           call<any>('payablesAging', { asOf: today }),
+
           call<any>('profitLoss', {
             from: monthStart,
             to: today,
           }),
+
           call<any>('inventoryValuation', {
             asOf: today,
           })
         );
       }
 
-      // One failed widget should not prevent the other widgets from loading.
+      // One failed widget should not prevent other widgets from loading.
       const results = await Promise.all(
         requests.map(promise =>
           promise
@@ -201,9 +760,10 @@ export default function Dashboard() {
         const result = results[index];
 
         if (!result || 'error' in result) {
-          const error = result && 'error' in result
-            ? result.error
-            : null;
+          const error =
+            result && 'error' in result
+              ? result.error
+              : null;
 
           errors.push(
             `${label}: ${error?.message || 'Could not load data.'}`
@@ -244,8 +804,13 @@ export default function Dashboard() {
         }
 
         if (valuationData) {
-          inventoryValue = Number(valuationData.totalValue || 0);
-          inventoryMatches = Boolean(valuationData.matches);
+          inventoryValue = Number(
+            valuationData.totalValue || 0
+          );
+
+          inventoryMatches = Boolean(
+            valuationData.matches
+          );
         }
       }
 
@@ -302,27 +867,33 @@ export default function Dashboard() {
         data.todaySales === null
           ? '—'
           : bdt(data.todaySales),
+
       detail:
         data.todayCount === null
           ? 'Sales data unavailable'
           : `${data.todayCount} invoice(s) today`,
+
       href: '/sales',
     },
+
     {
       label: 'Products',
       value:
         data.products === null
           ? '—'
           : data.products.length.toLocaleString(),
+
       detail: 'Active inventory items',
       href: '/inventory',
     },
+
     {
       label: 'Low stock items',
       value:
         data.products === null
           ? '—'
           : lowStock.length.toLocaleString(),
+
       detail: 'Products at or below minimum stock',
       href: '/inventory',
     },
@@ -336,39 +907,47 @@ export default function Dashboard() {
           data.receivables === null
             ? '—'
             : bdt(data.receivables),
+
         detail: 'Outstanding customer balances',
         href: '/receivables',
       },
+
       {
         label: 'Vendor payables',
         value:
           data.payables === null
             ? '—'
             : bdt(data.payables),
+
         detail: 'Outstanding vendor balances',
         href: '/payables',
       },
+
       {
         label: 'Net profit this month',
         value:
           data.netProfit === null
             ? '—'
             : bdt(data.netProfit),
+
         detail: `From ${monthStart} to ${today}`,
         href: '/accounting',
       },
+
       {
         label: 'Inventory value',
         value:
           data.inventoryValue === null
             ? '—'
             : bdt(data.inventoryValue),
+
         detail:
           data.inventoryMatches === null
             ? 'Valuation unavailable'
             : data.inventoryMatches
               ? 'Stock and ledger are matched'
               : 'Stock and ledger need review',
+
         href: '/inventory',
       }
     );
@@ -408,6 +987,9 @@ export default function Dashboard() {
           </button>
         </div>
       </div>
+
+      {/* Admin-only sales analytics */}
+      {admin && <SalesAnalytics />}
 
       {/* Partial loading errors */}
       {data.errors.length > 0 && (
@@ -456,6 +1038,7 @@ export default function Dashboard() {
       {/* Recent sales and stock alerts */}
       <section className="grid gap-4 lg:grid-cols-2">
 
+        {/* Recent sales */}
         <div className={`${card} min-w-0`}>
           <SectionTitle
             title="Recent sales"
@@ -480,6 +1063,7 @@ export default function Dashboard() {
                   >
                     <td className="py-3 pr-3 font-medium text-slate-800">
                       {sale.invoiceNo}
+
                       <p className="text-xs font-normal text-slate-400">
                         {sale.date}
                       </p>
@@ -517,6 +1101,7 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {/* Stock alerts */}
         <div className={`${card} min-w-0`}>
           <SectionTitle
             title="Stock alerts"
@@ -544,6 +1129,7 @@ export default function Dashboard() {
                       <p className="font-medium text-slate-800">
                         {product.name}
                       </p>
+
                       <p className="text-xs text-slate-400">
                         {product.sku}
                       </p>
@@ -583,7 +1169,7 @@ export default function Dashboard() {
       </section>
 
       {/* Quick actions */}
-      <section className={`${card}`}>
+      <section className={card}>
         <h3 className="font-semibold text-slate-900">
           Quick actions
         </h3>
