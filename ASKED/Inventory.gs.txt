@@ -1,107 +1,168 @@
 /**
- * ═══ Invoice.gs: PDF INVOICES ═══
- * HOW IT WORKS: after a sale is posted (and the lock released), the app asks for its invoice. The first request builds
- * a PDF from the saved sale, stores it in your private Drive folder "Invoices", and writes its Drive file id into the
- * sale record (Sales.InvoiceFileID). Later requests return the stored file. Nothing is public: the PDF travels to the
- * browser through the app, never as a shared link. If creating the PDF fails the sale stands; the screen offers "Retry".
- * CUSTOMIZE: business details come from the Settings sheet / Settings page (BusinessName, BusinessAddress, BusinessPhone,
- *            BIN, LogoFileId = Drive file id of a small logo image). Change the layout in invoiceHtml_.
- * NOTE: amounts are written as "BDT 1,234.56" because the PDF converter's fonts may not contain the ৳ symbol.
+ * ═══ Inventory.gs: PRODUCTS, STOCK ADJUSTMENTS, VALUATION, HISTORY ═══
+ * RULES:   Stock quantity and stock value are NEVER edited directly. They change only through posted
+ *          transactions (purchases, sales, adjustments), via the posting engine.
+ *          STAFF can see products, quantities and selling prices; they never see costs.
+ * CUSTOMIZE: reason codes in ADJ_REASONS. Add a product field: add it to SCHEMA.Products (Config.gs),
+ *          then to productView_ and Inventory_create / Inventory_update below.
  */
-function esc_(s) { return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-function bdtText_(p) {
-  var neg = p < 0; p = Math.abs(p);
-  return (neg ? '-' : '') + 'BDT ' + String(Math.floor(p / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + ('0' + (p % 100)).slice(-2);
-}
-function qtyText_(milli) { return String(Number((milli / 1000).toFixed(3))); }
+var ADJ_REASONS = ['DAMAGED', 'LOST', 'EXPIRED', 'COUNT_CORRECTION', 'FOUND', 'OTHER'];
 
-// d: {biz:{name,address,phone,bin,logo}, sale, items, payments}   (all values already loaded; this function only lays them out)
-function invoiceHtml_(d) {
-  var s = d.sale, showVat = Number(s.vatTotal) > 0 || d.items.some(function (i) { return Number(i.rateBps) > 0; });
-  var back = (d.returns || []).filter(function (r) { return r.status === 'POSTED'; }), refunded = back.reduce(function (t, r) { return t + r.refund; }, 0);
-  var stamp = s.status === 'REVERSED' ? 'REVERSED / VOID' : s.returned && s.returned >= s.total ? 'RETURNED' : s.payStatus;
-  var stampColor = s.status === 'REVERSED' ? '#b42318' : stamp === 'RETURNED' ? '#475467' : s.payStatus === 'PAID' ? '#067647' : s.payStatus === 'PARTIAL' ? '#b54708' : '#b42318';
-  var rows = d.items.map(function (i, n) {
-    return '<tr><td>' + (n + 1) + '</td><td>' + esc_(i.name) + '</td><td class="r">' + qtyText_(i.qty) + '</td><td class="r">' + bdtText_(i.unitPrice) + '</td>' +
-      '<td class="r">' + (i.discountNet > 0 ? bdtText_(i.discountNet) : '-') + '</td>' + (showVat ? '<td class="r">' + (Number(i.rateBps) / 100) + '%</td>' : '') +
-      '<td class="r">' + bdtText_(i.lineGross) + '</td></tr>';
-  }).join('');
-  var pays = d.payments.map(function (p) {
-    return p.lines.map(function (l) { return '<tr><td>' + esc_(p.date) + '</td><td>' + esc_(l.method) + '</td><td>' + esc_(l.reference) + '</td><td class="r">' + bdtText_(l.amount) + '</td></tr>'; }).join('');
-  }).join('');
-  var biz = d.biz;
-  return '<html><head><meta charset="utf-8"><style>' +
-    'body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111}table{border-collapse:collapse;width:100%}' +
-    'th{background:#eeeeee;text-align:left;padding:6px;border-bottom:2px solid #333}td{padding:6px;border-bottom:1px solid #dddddd}' +
-    '.r{text-align:right}.t td{border:none;padding:3px 6px}.big{font-size:13px;font-weight:bold}h1{font-size:22px;margin:0}.muted{color:#555}' +
-    '.stamp{display:inline-block;border:2px solid ' + stampColor + ';color:' + stampColor + ';padding:4px 10px;font-weight:bold;font-size:14px}' +
-    '</style></head><body>' +
-    '<table><tr><td style="border:none;width:60%">' + (biz.logo ? '<img src="' + biz.logo + '" style="height:50px"><br>' : '') +
-    '<h1>' + esc_(biz.name) + '</h1><div class="muted">' + esc_(biz.address) + '<br>' + (biz.phone ? 'Phone: ' + esc_(biz.phone) : '') + (biz.bin ? '<br>BIN: ' + esc_(biz.bin) : '') + '</div></td>' +
-    '<td style="border:none" class="r"><div class="big" style="font-size:20px">INVOICE</div><div>No: <b>' + esc_(s.invoiceNo) + '</b></div><div>Date: ' + esc_(s.date) + '</div>' +
-    (Number(s.due) > 0 ? '<div>Due date: ' + esc_(s.dueDate) + '</div>' : '') + '<div style="margin-top:6px"><span class="stamp">' + esc_(stamp) + '</span></div></td></tr></table><br>' +
-    '<div class="muted">Bill to</div><div class="big">' + esc_(s.customer ? s.customer.name : '') + '</div><div>' + esc_(s.customer ? s.customer.phone : '') + (s.customer && s.customer.address ? '<br>' + esc_(s.customer.address) : '') + '</div><br>' +
-    '<table><tr><th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Discount</th>' + (showVat ? '<th class="r">VAT</th>' : '') + '<th class="r">Amount</th></tr>' + rows + '</table><br>' +
-    '<table><tr><td style="border:none;width:55%"></td><td style="border:none"><table class="t">' +
-    '<tr><td>Amount before VAT</td><td class="r">' + bdtText_(s.netTotal) + '</td></tr>' + (showVat ? '<tr><td>VAT</td><td class="r">' + bdtText_(s.vatTotal) + '</td></tr>' : '') +
-    (Number(s.discount) > 0 ? '<tr><td class="muted">Discount given (included above)</td><td class="r muted">' + bdtText_(s.discount) + '</td></tr>' : '') +
-    '<tr><td class="big">Total</td><td class="r big">' + bdtText_(s.total) + '</td></tr>' +
-    back.map(function (r) { return '<tr><td>Less: returned (' + esc_(r.returnId) + ')</td><td class="r">-' + bdtText_(r.total) + '</td></tr>'; }).join('') +
-    '<tr><td>Paid</td><td class="r">' + bdtText_(s.paid) + '</td></tr>' + (refunded ? '<tr><td>Refunded to you</td><td class="r">' + bdtText_(refunded) + '</td></tr>' : '') +
-    '<tr><td class="big">Balance due</td><td class="r big">' + bdtText_(s.due) + '</td></tr></table></td></tr></table>' +
-    (pays ? '<br><div class="muted">Payments received</div><table><tr><th>Date</th><th>Method</th><th>Reference</th><th class="r">Amount</th></tr>' + pays + '</table>' : '') +
-    '<br><div class="muted" style="text-align:center">Thank you for your business.</div></body></html>';
+// ═══ SECTION: Helpers ═══
+function cleanText_(v, min, max, label) {
+  var s = String(v === undefined || v === null ? '' : v).trim();
+  if (s.length < min || s.length > max) throw err_('BAD_INPUT', label + ': ' + (min ? min + ' to ' : 'up to ') + max + ' characters.');
+  return s;
+}
+// Unit of measure must be a word (pcs, m, kg, box). Digits are refused so a quantity cannot be typed here by mistake.
+function unitText_(v) {
+  var s = cleanText_(v, 1, 20, 'Unit');
+  if (!/^[A-Za-z][A-Za-z .\/-]*$/.test(s)) throw err_('BAD_INPUT', 'Unit must be a word such as pcs, m, kg or box (no numbers). Stock quantity is not entered here.');
+  return s;
+}
+function wholeNumber_(v, label, allowZero) {
+  if (typeof v !== 'number' || v % 1 !== 0 || v < 0 || (!allowZero && v === 0)) throw err_('BAD_INPUT', label + ' must be a whole number' + (allowZero ? '' : ' above zero') + '.');
+  return v;
+}
+// Costs (purchase price, average cost, stock value) are only included for Admins.
+function productView_(p, showCost) {
+  var q = Number(p.QtyOnHand) || 0, v = Number(p.InventoryValue) || 0, min = Number(p.MinStock) || 0;
+  var o = { productId: p.ProductID, sku: p.SKU, name: p.Name, category: p.Category, brand: p.Brand, unit: p.Unit,
+    sellingPrice: Number(p.SellingPrice) || 0, qty: q, minStock: min, low: min > 0 && q <= min,
+    isActive: isTrue_(p.IsActive), taxCatId: p.TaxCatID, priceMode: p.PriceMode };
+  if (showCost) { o.purchasePrice = Number(p.LastPurchasePrice) || 0; o.value = v; o.avgCost = q > 0 ? mulDiv_(v, 1000, q) : 0; }
+  return o;
+}
+function isAdmin_(ctx) { return ctx.user.Role === 'ADMIN'; }
+function dateStr_(v) { return v instanceof Date ? Utilities.formatDate(v, 'Asia/Dhaka', 'yyyy-MM-dd') : String(v).slice(0, 10); }
+
+// ═══ SECTION: Reading products ═══
+// p: {search, lowOnly, includeInactive}
+function Inventory_list(ctx, p) {
+  var s = String(p.search || '').trim().toLowerCase(), admin = isAdmin_(ctx);
+  return readAll_('Products').filter(function (r) {
+    if (!isTrue_(r.IsActive) && !(p.includeInactive && admin)) return false;
+    if (s && String(r.Name).toLowerCase().indexOf(s) < 0 && String(r.SKU).toLowerCase().indexOf(s) < 0) return false;
+    if (p.lowOnly) { var min = Number(r.MinStock) || 0; if (!(min > 0 && Number(r.QtyOnHand) <= min)) return false; }
+    return true;
+  }).map(function (r) { return productView_(r, admin); })
+    .sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
 }
 
-// A small logo (up to 200 KB) as an inline image. Any problem simply means "no logo": it never blocks the invoice.
-function logoData_() {
-  var id = String(getSetting_('LogoFileId', ''));
-  if (!id) return '';
-  try { var b = DriveApp.getFileById(id).getBlob(), bytes = b.getBytes(); return bytes.length > 200000 ? '' : 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(bytes); }
-  catch (e) { return ''; }
+// Product-wise stock movement history (valid transactions only). Costs hidden from Staff.
+function Inventory_history(ctx, p) {
+  var admin = isAdmin_(ctx), m = statusMap_();
+  return readRowsAt_('StockMovements', findAllRows_('StockMovements', 'ProductID', String(p.productId)))
+    .filter(function (mv) { return isValid_(m, mv.TxnID); })
+    .slice(-200).reverse().map(function (mv) {
+      var o = { date: mv.Date, type: mv.Type, qtyChange: Number(mv.QtyChange), qtyAfter: Number(mv.QtyAfter), refType: mv.RefType, refId: mv.RefID };
+      if (admin) { o.unitCost = Number(mv.UnitCost); o.valueChange = Number(mv.ValueChange); o.valueAfter = Number(mv.ValueAfter); }
+      return o;
+    });
 }
-function packPdf_(fileId, name, blob) { return { fileId: fileId, name: name, mimeType: 'application/pdf', base64: Utilities.base64Encode(blob.getBytes()) }; }
 
-// p: {saleId, force?}   force (Admin only) rebuilds the PDF, for example after changing the business details.
-function Invoice_get(ctx, p) {
-  var data = Sales_get(ctx, { saleId: String(p.saleId) });                 // throws NOT_FOUND for an unknown sale
-  if (!data.items.length) throw err_('BAD_INPUT', 'Opening balances have no invoice PDF.');
-  var row = findRow_('Sales', 'SaleID', String(p.saleId)), h = readRow_('Sales', row), fileId = String(h.InvoiceFileID || ''), name = 'Invoice-' + h.InvoiceNo + '.pdf';
-  var force = p.force === true && ctx.user.Role === 'ADMIN';
-  var hasReturns = (data.returns || []).length > 0;                   // returns change the invoice, so it is built fresh and not stored
-  if (fileId && !force && !hasReturns) {
-    try { var f = DriveApp.getFileById(fileId); if (!f.isTrashed()) return packPdf_(fileId, name, f.getBlob()); } catch (e) { /* file removed: rebuild below */ }
-  }
-  var html = invoiceHtml_({ biz: { name: getSetting_('BusinessName', ''), address: getSetting_('BusinessAddress', ''), phone: String(getSetting_('BusinessPhone', '')),
-    bin: isTrue_(getSetting_('VatEnabled', false)) ? String(getSetting_('BIN', '')) : '', logo: logoData_() }, sale: data.sale, items: data.items, payments: data.payments, returns: data.returns });
-  var pdf = Utilities.newBlob(html, 'text/html', name).getAs('application/pdf').setName(name);
-  if (hasReturns) return packPdf_('', name, pdf);                  // no new Drive file on every download
-  var folderId = props_().getProperty('FOLDER_INVOICES'); if (!folderId) throw err_('NOT_SETUP', 'Invoice folder missing. Run Store Setup → Set up database.');
-  var file = DriveApp.getFolderById(folderId).createFile(pdf);
-  if (fileId) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e) { /* already gone */ } }
-  withLock_(function () { update_('Sales', row, { InvoiceFileID: file.getId() }); });
-  return packPdf_(file.getId(), name, pdf);
+// ═══ SECTION: Creating and editing products (Admin) ═══
+function Inventory_create(ctx, p) {
+  var sku = cleanText_(p.sku, 1, 40, 'SKU').toUpperCase();
+  var data = { Name: cleanText_(p.name, 2, 100, 'Name'), Category: cleanText_(p.category, 0, 60, 'Category'), Brand: cleanText_(p.brand, 0, 60, 'Brand'),
+    Unit: unitText_(p.unit), SellingPrice: wholeNumber_(p.sellingPrice, 'Selling price', true),
+    LastPurchasePrice: wholeNumber_(p.purchasePrice || 0, 'Purchase price', true), MinStock: wholeNumber_(p.minStock || 0, 'Minimum stock', true) };
+  checkMoney_(data.SellingPrice); checkMoney_(data.LastPurchasePrice);
+  return withLock_(function () {
+    if (findRow_('Products', 'SKU', sku)) throw err_('DUPLICATE', 'SKU ' + sku + ' already exists.');
+    var id = nextId_('PRD');
+    append_('Products', Object.assign({ ProductID: id, SKU: sku, QtyOnHand: 0, InventoryValue: 0, TaxCatID: 'TAX-0', PriceMode: 'DEFAULT', IsActive: true }, data));
+    audit_(ctx.user.Username, 'PRODUCT_CREATED', 'Product', id, sku + ' ' + data.Name);
+    return productView_(findBy_('Products', 'ProductID', id), true);
+  });
 }
-// ═══ SECTION: Credit note for one sales return (built on request, not stored) ═══
-function creditNoteHtml_(biz, sale, r, lines) {
-  var rows = lines.map(function (l) { return '<tr><td>' + esc_(l.name) + '</td><td class="r">' + qtyText_(l.qty) + '</td><td class="r">' + bdtText_(l.amount) + '</td></tr>'; }).join('');
-  return '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px;border-bottom:1px solid #ddd}.r{text-align:right}h1{font-size:20px;margin:0}</style></head><body>' +
-    '<h1>' + esc_(biz.name) + '</h1><div>' + esc_(biz.address) + (biz.phone ? '<br>Phone: ' + esc_(biz.phone) : '') + '</div><h2>CREDIT NOTE ' + esc_(r.returnId) + (r.status === 'REVERSED' ? ' (REVERSED / VOID)' : '') + '</h2>' +
-    '<div>Date: ' + esc_(r.date) + '<br>Against invoice: ' + esc_(sale.invoiceNo) + '<br>Customer: ' + esc_(sale.customer ? sale.customer.name : '') + '<br>Reason: ' + esc_(r.reason) + '</div><br>' +
-    '<table><tr><th>Item returned</th><th class="r">Qty</th><th class="r">Amount</th></tr>' + rows + '<tr><td colspan="2"><b>Total credit</b></td><td class="r"><b>' + bdtText_(r.total) + '</b></td></tr>' +
-    '<tr><td colspan="2">Taken off the amount due</td><td class="r">' + bdtText_(r.credit) + '</td></tr><tr><td colspan="2">Refunded</td><td class="r">' + bdtText_(r.refund) + '</td></tr></table></body></html>';
+function Inventory_update(ctx, p) {
+  ['qty', 'qtyOnHand', 'value', 'inventoryValue'].forEach(function (k) { if (k in p) throw err_('BAD_INPUT', 'Stock cannot be edited directly. Use a stock adjustment.'); });
+  return withLock_(function () {
+    var row = findRow_('Products', 'ProductID', String(p.productId)); if (!row) throw err_('NOT_FOUND', 'No such product.');
+    var patch = {}, changes = [], old = readRow_('Products', row);
+    if ('sku' in p) { var sku = cleanText_(p.sku, 1, 40, 'SKU').toUpperCase(), other = findRow_('Products', 'SKU', sku); if (other && other !== row) throw err_('DUPLICATE', 'SKU ' + sku + ' already exists.'); patch.SKU = sku; }
+    if ('name' in p) patch.Name = cleanText_(p.name, 2, 100, 'Name');
+    if ('category' in p) patch.Category = cleanText_(p.category, 0, 60, 'Category');
+    if ('brand' in p) patch.Brand = cleanText_(p.brand, 0, 60, 'Brand');
+    if ('unit' in p) patch.Unit = unitText_(p.unit);
+    if ('sellingPrice' in p) { patch.SellingPrice = wholeNumber_(p.sellingPrice, 'Selling price', true); checkMoney_(patch.SellingPrice); }
+    if ('purchasePrice' in p) { patch.LastPurchasePrice = wholeNumber_(p.purchasePrice, 'Purchase price', true); checkMoney_(patch.LastPurchasePrice); }
+    if ('minStock' in p) patch.MinStock = wholeNumber_(p.minStock, 'Minimum stock', true);
+    Object.keys(patch).forEach(function (k) { if (String(old[k]) !== String(patch[k])) changes.push(k + ': ' + old[k] + ' → ' + patch[k]); });
+    if (!changes.length) return productView_(old, true);
+    update_('Products', row, patch);
+    audit_(ctx.user.Username, 'PRODUCT_UPDATED', 'Product', old.ProductID, changes.join('; '));
+    return productView_(readRow_('Products', row), true);
+  });
 }
-function creditNoteData_(ctx, returnId) {
-  var head = findBy_('Returns', 'ReturnID', String(returnId)); if (!head) throw err_('NOT_FOUND', 'No such return.');
-  var data = Sales_get(ctx, { saleId: head.LinkedBillID }), r = data.returns.filter(function (x) { return x.returnId === head.ReturnID; })[0];
-  if (!r) throw err_('NOT_FOUND', 'No such return.');
-  var names = {}; data.items.forEach(function (i) { names[i.productId] = i.name; });
-  var lines = readRowsAt_('ReturnItems', findAllRows_('ReturnItems', 'ReturnID', r.returnId)).map(function (i) { return { name: names[i.ProductID] || i.ProductID, qty: Number(i.Qty), amount: Number(i.LineNet) + Number(i.LineVat) }; });
-  return { sale: data.sale, ret: r, lines: lines };
+// A product that still has stock cannot be hidden (it would vanish from reports).
+function Inventory_setActive(ctx, p) {
+  return withLock_(function () {
+    var row = findRow_('Products', 'ProductID', String(p.productId)); if (!row) throw err_('NOT_FOUND', 'No such product.');
+    var pr = readRow_('Products', row), active = p.isActive === true;
+    if (!active && Number(pr.QtyOnHand) !== 0) throw err_('HAS_STOCK', 'This product still has stock. Adjust it to zero first.');
+    update_('Products', row, { IsActive: active });
+    audit_(ctx.user.Username, active ? 'PRODUCT_ENABLED' : 'PRODUCT_DISABLED', 'Product', pr.ProductID, '');
+    return productView_(readRow_('Products', row), true);
+  });
 }
-function CreditNote_get(ctx, p) {
-  var d = creditNoteData_(ctx, p.returnId), name = 'CreditNote-' + d.ret.returnId + '.pdf';
-  var html = creditNoteHtml_({ name: getSetting_('BusinessName', ''), address: getSetting_('BusinessAddress', ''), phone: String(getSetting_('BusinessPhone', '')) }, d.sale, d.ret, d.lines);
-  var pdf = Utilities.newBlob(html, 'text/html', name).getAs('application/pdf').setName(name);
-  return { name: name, base64: Utilities.base64Encode(pdf.getBytes()) };
+
+// ═══ SECTION: Stock adjustment (Admin; mandatory reason; posts through the engine) ═══
+// p: {date?, reasonCode, reasonNote, items:[{productId, qtyChange (signed thousandths), unitCost? (poisha per unit)}]}
+// Decrease: Dr Inventory Adjustments (5300) / Cr Inventory, at current average cost.
+// Increase: Dr Inventory / Cr Inventory Adjustments, at current average cost
+//           (if the product has no stock to average from, unitCost is required).
+function Inventory_adjust(ctx, p, req) {
+  if (ADJ_REASONS.indexOf(p.reasonCode) < 0) throw err_('BAD_INPUT', 'Choose a reason: ' + ADJ_REASONS.join(', ') + '.');
+  var note = cleanText_(p.reasonNote, 5, 200, 'Reason note'), items = p.items, seen = {};
+  if (!Array.isArray(items) || items.length < 1 || items.length > 50) throw err_('BAD_INPUT', 'Add 1 to 50 products.');
+  items.forEach(function (it) {
+    if (typeof it.qtyChange !== 'number' || it.qtyChange % 1 !== 0 || it.qtyChange === 0 || Math.abs(it.qtyChange) > MAX_QTY) throw err_('BAD_QTY', 'Quantity change must be a non-zero whole number of thousandths.');
+    if (seen[it.productId]) throw err_('BAD_INPUT', 'A product appears twice.'); seen[it.productId] = 1;
+  });
+  return postTxn_({ type: 'STOCK_ADJUSTMENT', requestKey: req.requestKey, user: ctx.user.Username, build: function (st) {
+    var adjId = nextId_('ADJ'), out = 0, inn = 0, rows = [];
+    items.forEach(function (it, i) {
+      var q = it.qtyChange, pr = st.product(it.productId), cost, signed;
+      if (q < 0) { cost = st.stockOut(it.productId, -q, 'ADJUSTMENT', adjId); out += cost; signed = -cost; }
+      else {
+        if (pr.qty > 0 && pr.value > 0) cost = mulDiv_(pr.value, q, pr.qty);
+        else { if (!(it.unitCost > 0)) throw err_('BAD_INPUT', 'Enter a unit cost for ' + pr.name + ' (no stock to average from).'); checkMoney_(it.unitCost); cost = lineAmount_(q, it.unitCost); }
+        st.stockIn(it.productId, q, cost, 'ADJUSTMENT', adjId); inn += cost; signed = cost;
+      }
+      rows.push({ AdjItemID: adjId + '-' + (i + 1), AdjustmentID: adjId, ProductID: it.productId, QtyChange: q, UnitCost: mulDiv_(cost, 1000, Math.abs(q)), ValueChange: signed });
+    });
+    if (out === 0 && inn === 0) throw err_('BAD_INPUT', 'This adjustment has no value; nothing to post.');
+    return { date: p.date || todayDhaka_(), description: 'Stock adjustment ' + adjId + ' (' + p.reasonCode + '): ' + note,
+      sourceType: 'STOCK_ADJUSTMENT', sourceId: adjId,
+      lines: [{ account: '5300', debit: out }, { account: '1200', credit: out }, { account: '1200', debit: inn }, { account: '5300', credit: inn }],
+      rows: { StockAdjustments: [{ AdjustmentID: adjId, Date: p.date || todayDhaka_(), ReasonCode: p.reasonCode, ReasonNote: note, TotalValueChange: inn - out, CreatedBy: ctx.user.Username, CreatedAt: nowIso_() }], StockAdjustmentItems: rows },
+      result: { adjustmentId: adjId, totalValueChange: inn - out } };
+  } });
+}
+
+// ═══ SECTION: Inventory valuation report (Admin) ═══
+// As of a date, from valid stock movements. Average cost per unit is DISPLAY-ONLY (value ÷ quantity);
+// the authoritative figure is the total value, which must equal the Inventory (1200) ledger balance.
+function Inventory_valuation(ctx, p) {
+  var asOf = p.asOf || todayDhaka_(); checkDate_(asOf);
+  var m = statusMap_(), sums = {}, ledger = 0, total = 0;
+  readAll_('StockMovements').forEach(function (mv) {
+    if (!isValid_(m, mv.TxnID) || dateStr_(mv.Date) > asOf) return;
+    var s = sums[mv.ProductID] = sums[mv.ProductID] || { q: 0, v: 0 }; s.q += Number(mv.QtyChange); s.v += Number(mv.ValueChange);
+  });
+  var rows = [];
+  readAll_('Products').forEach(function (pr) {
+    var s = sums[pr.ProductID] || { q: 0, v: 0 };
+    if (!isTrue_(pr.IsActive) && s.q === 0) return;
+    var min = Number(pr.MinStock) || 0, price = Number(pr.SellingPrice) || 0, avg = s.q > 0 ? mulDiv_(s.v, 1000, s.q) : 0;
+    total += s.v;
+    rows.push({ productId: pr.ProductID, sku: pr.SKU, name: pr.Name, category: pr.Category, unit: pr.Unit, qty: s.q, avgCost: avg, value: s.v,
+      sellingPrice: price, minStock: min, low: min > 0 && s.q <= min, marginPerUnit: price - avg });
+  });
+  rows.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+  var jOk = {}; readAll_('Journals').forEach(function (j) { if (isValid_(m, j.TxnID) && dateStr_(j.Date) <= asOf) jOk[j.JournalID] = 1; });
+  readAll_('JournalLines').forEach(function (l) { if (String(l.AccountCode) === '1200' && jOk[l.JournalID]) ledger += (Number(l.Debit) || 0) - (Number(l.Credit) || 0); });
+  return { asOf: asOf, rows: rows, totalValue: total, ledgerValue: ledger, matches: ledger === total };
 }
