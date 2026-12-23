@@ -156,8 +156,8 @@ export default function Receivables() {
     const customerRows = report.rows.map(customer => [
       customer.name,
       customer.phone || '',
-      ...report.labels.map((_, index) => customer.buckets[index] || 0),
-      customer.total,
+      ...report.labels.map((_, index) => (customer.buckets[index] || 0) / 100),
+      customer.total / 100,
     ]);
 
     const invoiceRows = report.rows.flatMap(customer =>
@@ -168,7 +168,7 @@ export default function Receivables() {
         invoice.dueDate,
         invoice.daysPastDue,
         invoice.bucket,
-        invoice.open,
+        invoice.open / 100,
       ]),
     );
 
@@ -188,8 +188,8 @@ export default function Receivables() {
       ],
       ...invoiceRows,
       [],
-      ['Total outstanding', report.total],
-      ['Accounts Receivable ledger', report.ledgerValue],
+      ['Total outstanding', report.total / 100],
+      ['Accounts Receivable ledger', report.ledgerValue / 100],
       ['Ledger matches', report.matches ? 'Yes' : 'No'],
     ]);
   }
