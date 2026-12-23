@@ -21,7 +21,7 @@ function Rows({ title, hint, fields, rows, onChange }: { title: string; hint: st
 }
 
 // ═══ Opening balances (Admin): what the business had and owed on the day you start using the app ═══
-export default function Opening() {
+export default function OpeningBalances() {
   const [status, setStatus] = useState<{ posted: boolean; txnId: string; date: string } | null>(null);
   const [date, setDate] = useState(new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10));
   const [accounts, setAccounts] = useState<any[]>([]); const [prods, setProds] = useState<[string, string][]>([]); const [custs, setCusts] = useState<[string, string][]>([]); const [vends, setVends] = useState<[string, string][]>([]);
