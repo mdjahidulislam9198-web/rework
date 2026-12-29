@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { call } from '../api/client';
@@ -137,7 +136,7 @@ function Metric({
     <>
       <p className="text-sm font-medium text-slate-500">{label}</p>
 
-      <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+      <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900">
         {value}
       </p>
 
@@ -398,10 +397,6 @@ function SalesAnalytics() {
       {/* Analytics heading */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-sky-700">
-            BUSINESS PERFORMANCE
-          </p>
-
           <h3 className="mt-1 text-xl font-bold text-slate-900">
             Sales analytics
           </h3>
@@ -971,10 +966,6 @@ export default function Dashboard() {
       {/* Page heading */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-sky-700">
-            UNIO OVERVIEW
-          </p>
-
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             Welcome, {user?.fullName || user?.username || 'User'}
           </h2>
@@ -1000,8 +991,29 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Admin-only sales analytics */}
-      {admin && <SalesAnalytics />}
+      {/* Quick actions: the everyday tasks, first and large */}
+      <section aria-label="Quick actions" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[
+          ['/sell', '🛒', 'New sale'],
+          ['/sales', '🧾', 'Sales history'],
+          ['/inventory', '📦', 'Inventory'],
+          ['/customers', '👥', 'Customers'],
+        ].map(([to, icon, label]) => (
+          <Link
+            key={to}
+            to={to}
+            className={
+              'flex min-h-24 flex-col items-center justify-center gap-1 rounded-xl border-2 p-3 text-center text-lg font-semibold ' +
+              (to === '/sell'
+                ? 'border-accent bg-accent text-white hover:bg-accent-dark'
+                : 'border-slate-300 bg-white text-slate-900 hover:border-accent')
+            }
+          >
+            <span aria-hidden="true" className="text-3xl">{icon}</span>
+            {label}
+          </Link>
+        ))}
+      </section>
 
       {/* Partial loading errors */}
       {data.errors.length > 0 && (
@@ -1180,54 +1192,8 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* Quick actions */}
-      <section className={card}>
-        <h3 className="font-semibold text-slate-900">
-          Quick actions
-        </h3>
-
-        <p className="mt-1 text-sm text-slate-500">
-          Go directly to the tasks you use most.
-        </p>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Link to="/sell" className={linkButton}>
-            + New sale
-          </Link>
-
-          <Link to="/sales" className={linkButton}>
-            Sales history
-          </Link>
-
-          <Link to="/inventory" className={linkButton}>
-            Inventory
-          </Link>
-
-          <Link to="/customers" className={linkButton}>
-            Customers
-          </Link>
-
-          {admin && (
-            <>
-              <Link to="/purchases" className={linkButton}>
-                Purchases
-              </Link>
-
-              <Link to="/receivables" className={linkButton}>
-                Receivables
-              </Link>
-
-              <Link to="/payables" className={linkButton}>
-                Payables
-              </Link>
-
-              <Link to="/accounting" className={linkButton}>
-                Accounting
-              </Link>
-            </>
-          )}
-        </div>
-      </section>
+      {/* Admin-only sales analytics */}
+      {admin && <SalesAnalytics />}
 
       <p className="text-center text-xs text-slate-400">
         Dashboard figures are calculated by your UNIO backend.
