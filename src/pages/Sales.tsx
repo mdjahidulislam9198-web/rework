@@ -45,7 +45,8 @@ export default function Sales() {
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Invoice</th><th>Date</th><th>Customer</th><th className="text-right">Total</th><th>Status</th></tr></thead>
           <tbody>{list.map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.customerName}</td><td className="text-right">{bdt(s.total)}</td>
             <td><span className={'rounded px-1 ' + (badge[statusOf(s)] || '')}>{statusOf(s)}</span>{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
-          {!list.length && <p className="p-3 text-slate-500">No sales found.</p>}</div>
+          {!list.length && <p className="p-3 text-slate-500">No sales found.</p>}
+          {list.length >= 200 && <p className="p-3 text-sm text-slate-500">Showing the newest 200 sales. Search or set dates to find older ones.</p>}</div>
         {d && <div className="space-y-3 rounded-md border border-slate-200 bg-white p-4">
           <div><h3 className="text-lg font-semibold">{d.sale.invoiceNo}</h3><p className="text-sm text-slate-600">{d.sale.date} · {d.sale.customer?.name} · due {d.sale.dueDate}</p></div>
           <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitPrice)}</td><td className="text-right">{bdt(i.lineGross)}</td></tr>)}</tbody></table>
