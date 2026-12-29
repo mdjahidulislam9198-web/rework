@@ -273,7 +273,7 @@ function Statement({ id }: { id: string }) {
     <section className={`${panel} overflow-hidden`}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">
+          <p className="text-xs font-bold text-sky-700">
             Account history
           </p>
           <h3 className="mt-1 font-bold text-slate-900">
@@ -371,7 +371,7 @@ function Statement({ id }: { id: string }) {
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[620px] text-left text-sm">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+              <thead className="bg-slate-50 text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Description</th>
@@ -728,7 +728,7 @@ function VendorAccount({
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-white">
         <div className="flex flex-wrap items-start justify-between gap-4 p-5">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300">
+            <p className="text-xs font-bold text-sky-300">
               Supplier account
             </p>
 
@@ -748,7 +748,7 @@ function VendorAccount({
           </div>
 
           <div className="rounded-lg border border-white/10 bg-white/5 px-4 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <p className="text-xs font-bold text-slate-400">
               Payment terms
             </p>
             <p className="mt-1 text-xl font-bold">
@@ -798,7 +798,7 @@ function VendorAccount({
       <section className={`${panel} overflow-hidden`}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">
+            <p className="text-xs font-bold text-amber-700">
               Accounts payable
             </p>
             <h4 className="mt-1 font-bold text-slate-900">
@@ -820,7 +820,7 @@ function VendorAccount({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[580px] text-left text-sm">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+              <thead className="bg-slate-50 text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Bill reference</th>
                   <th className="px-4 py-3">Bill date</th>
@@ -837,7 +837,7 @@ function VendorAccount({
                       {bill.invoiceNo}
 
                       {bill.docType === 'OPENING' && (
-                        <span className="ml-1 text-[10px] font-normal text-slate-400">
+                        <span className="ml-1 text-xs font-normal text-slate-400">
                           Opening
                         </span>
                       )}
@@ -873,7 +873,7 @@ function VendorAccount({
           className={`${panel} overflow-hidden`}
         >
           <div className="border-b border-slate-100 px-5 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">
+            <p className="text-xs font-bold text-sky-700">
               Payment workspace
             </p>
             <h4 className="mt-1 font-bold text-slate-900">
@@ -886,7 +886,7 @@ function VendorAccount({
 
           <div className="space-y-5 p-5">
             <div>
-              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <p className="mb-3 text-xs font-bold text-slate-500">
                 Payment methods
               </p>
 
@@ -898,7 +898,7 @@ function VendorAccount({
             </div>
 
             <div>
-              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <p className="mb-3 text-xs font-bold text-slate-500">
                 Allocation method
               </p>
 
@@ -1401,9 +1401,6 @@ export default function Vendors() {
       {/* Page heading */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">
-            Procurement · Supplier accounts
-          </p>
 
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             Vendors
@@ -1435,7 +1432,7 @@ export default function Vendors() {
           className={`${panel} overflow-hidden`}
         >
           <div className="border-b border-slate-100 px-5 py-4">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-700">
+            <p className="text-xs font-bold text-sky-700">
               New supplier
             </p>
 
@@ -1489,7 +1486,7 @@ export default function Vendors() {
                 onChange={(e) => setField('days', e.target.value)}
                 placeholder="e.g. 30"
               />
-              <span className="mt-1 block text-[11px] font-normal text-slate-400">
+              <span className="mt-1 block text-xs font-normal text-slate-400">
                 Leave blank if not specified.
               </span>
             </label>
@@ -1584,7 +1581,7 @@ export default function Vendors() {
             </label>
 
             <div className="mt-3 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">
+              <span className="text-xs text-slate-400">
                 {loading ? 'Loading suppliers…' : 'Supplier accounts'}
               </span>
 
@@ -1655,7 +1652,7 @@ export default function Vendors() {
                         <span className="mt-2 flex flex-wrap items-center gap-2">
                           <span
                             className={
-                              'rounded-full px-2 py-0.5 text-[10px] font-bold ' +
+                              'rounded-full px-2 py-0.5 text-xs font-bold ' +
                               (balance > 0
                                 ? 'bg-amber-100 text-amber-800'
                                 : 'bg-emerald-100 text-emerald-800')
@@ -1664,14 +1661,14 @@ export default function Vendors() {
                             {balance > 0 ? 'Outstanding' : 'Settled'}
                           </span>
 
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-xs text-slate-400">
                             {Number(vendor.termsDays) || 0} day terms
                           </span>
                         </span>
                       </span>
 
                       <span className="shrink-0 text-right">
-                        <span className="block text-[10px] text-slate-400">
+                        <span className="block text-xs text-slate-400">
                           We owe
                         </span>
 
@@ -1679,7 +1676,7 @@ export default function Vendors() {
                           {bdt(balance)}
                         </span>
 
-                        <span className="mt-2 block text-[10px] font-semibold text-sky-700">
+                        <span className="mt-2 block text-xs font-semibold text-sky-700">
                           {active ? 'Selected' : 'Open →'}
                         </span>
                       </span>
