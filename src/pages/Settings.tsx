@@ -9,6 +9,17 @@ type SettingsValues = {
   BIN: string;
   InvoicePrefix: string;
   LogoFileId: string;
+  StaffMaxDiscountPct: string;
+  DefaultCreditDaysCustomer: string;
+  DefaultCreditDaysVendor: string;
+  AgingBuckets: string;
+};
+
+// Whole-number settings and their highest allowed value.
+const NUMBERS: Partial<Record<keyof SettingsValues, number>> = {
+  StaffMaxDiscountPct: 100,
+  DefaultCreditDaysCustomer: 365,
+  DefaultCreditDaysVendor: 365,
 };
 
 const FIELDS: {
@@ -55,6 +66,30 @@ const FIELDS: {
     hint: 'Optional. Upload an image under 200 KB to the Invoices folder in Google Drive, then paste its file ID here.',
     placeholder: 'Paste Google Drive file ID',
   },
+  {
+    key: 'StaffMaxDiscountPct',
+    label: 'Staff discount limit (%)',
+    hint: 'The most a Staff user can discount a bill. 0 means only an Admin can give discounts.',
+    placeholder: '0',
+  },
+  {
+    key: 'DefaultCreditDaysCustomer',
+    label: 'Customer credit days',
+    hint: 'Default for new customers, 0 to 365.',
+    placeholder: '30',
+  },
+  {
+    key: 'DefaultCreditDaysVendor',
+    label: 'Vendor payment days',
+    hint: 'Default for new vendors, 0 to 365.',
+    placeholder: '30',
+  },
+  {
+    key: 'AgingBuckets',
+    label: 'Aging periods (days)',
+    hint: 'Ascending numbers used by the receivables and payables reports.',
+    placeholder: '30,60,90',
+  },
 ];
 
 const EMPTY: SettingsValues = {
@@ -64,6 +99,10 @@ const EMPTY: SettingsValues = {
   BIN: '',
   InvoicePrefix: '',
   LogoFileId: '',
+  StaffMaxDiscountPct: '',
+  DefaultCreditDaysCustomer: '',
+  DefaultCreditDaysVendor: '',
+  AgingBuckets: '',
 };
 
 const inputClass =
@@ -127,12 +166,27 @@ export default function Settings() {
       return;
     }
 
+    const payload: Record<string, string | number> = { ...values };
+
+    for (const [key, max] of Object.entries(NUMBERS)) {
+      const name = key as keyof SettingsValues;
+      const text = values[name].trim();
+
+      if (!/^\d+$/.test(text) || Number(text) > (max as number)) {
+        const label = FIELDS.find(f => f.key === name)?.label;
+        setError(`${label}: enter a whole number from 0 to ${max}.`);
+        return;
+      }
+
+      payload[key] = Number(text);
+    }
+
     setSaving(true);
     setError('');
     setMessage('');
 
     try {
-      await call('updateSettings', { values });
+      await call('updateSettings', { values: payload });
       setOriginal({ ...values });
       setMessage(
         'Your business details have been saved. New invoices will use these settings.'
@@ -272,7 +326,7 @@ export default function Settings() {
             </div>
 
             <div className="space-y-5 p-5 sm:p-6">
-              {FIELDS.slice(4).map(field => (
+              {FIELDS.slice(4, 6).map(field => (
                 <div key={field.key}>
                   <label htmlFor={field.key} className="mb-2 block text-sm font-medium text-slate-700">
                     {field.label}
@@ -280,6 +334,32 @@ export default function Settings() {
                   <input
                     id={field.key}
                     className={inputClass}
+                    value={values[field.key]}
+                    onChange={event => updateField(field.key, event.target.value)}
+                    placeholder={field.placeholder}
+                  />
+                  <p className="mt-2 text-xs leading-5 text-slate-500">{field.hint}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-5 py-5 sm:px-6">
+              <h2 className="font-semibold text-slate-900">Sales and credit rules</h2>
+              <p className="mt-1 text-xs text-slate-500">Discount limit, credit terms and report periods.</p>
+            </div>
+
+            <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+              {FIELDS.slice(6).map(field => (
+                <div key={field.key}>
+                  <label htmlFor={field.key} className="mb-2 block text-sm font-medium text-slate-700">
+                    {field.label}
+                  </label>
+                  <input
+                    id={field.key}
+                    className={inputClass}
+                    inputMode="numeric"
                     value={values[field.key]}
                     onChange={event => updateField(field.key, event.target.value)}
                     placeholder={field.placeholder}
