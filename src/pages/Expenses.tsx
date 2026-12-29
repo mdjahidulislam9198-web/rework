@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, call } from '../api/client';
+import { call, mayHaveSaved } from '../api/client';
 import { ask, downloadCsv } from '../lib/ui';
 import { bdt, parseBdt } from '../lib/money';
 
@@ -23,7 +23,7 @@ export default function Expenses() {
     const amount = parseBdt(f.amount); if (!amount) return setErr('Enter an amount above zero, with up to 2 decimals.');
     setBusy(true);
     try { await call('createExpense', { ...f, date: f.date || undefined, amount }, key.current); setF(blank); load(); }
-    catch (x: any) { setErr(x.message + (x instanceof ApiError && x.code === 'NETWORK' ? ' Press Save again. It will not be saved twice.' : '')); }
+    catch (x: any) { setErr(x.message + (mayHaveSaved(x) ? ' Press Save again. It will not be saved twice.' : '')); }
     finally { setBusy(false); }
   }
   async function addCategory(e: FormEvent) {
