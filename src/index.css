@@ -54,3 +54,8 @@ main th, main td { padding: 0.8rem 0.9rem; }
 main tbody tr:nth-child(even) { background: #F8FAFC; }
 main tbody tr:hover { background: #EAF4FD; }
 :focus-visible { outline: 3px solid #0B66A8; outline-offset: 2px; }
+
+/* Titles on dark panels stay white */
+h2.text-white, h3.text-white, .text-white h2, .text-white h3 { color: #fff; }
+/* Keep table headings on one line so rows line up */
+main thead th { white-space: nowrap; }
