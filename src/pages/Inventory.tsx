@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiError, call } from '../api/client';
+import { call, mayHaveSaved } from '../api/client';
 import { useAuth } from '../auth';
 import { downloadCsv } from '../lib/ui';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
@@ -200,7 +200,7 @@ function Products({ admin }: { admin: boolean }) {
       const result = await call<Product[]>('listProducts', {
         search,
         lowOnly: low,
-        includeInactive: inactive,
+        includeInactive: inactive || status === 'disabled',
       });
       if (requestId === listRequestRef.current) setList(result);
     } catch (e: any) {
@@ -217,7 +217,7 @@ function Products({ admin }: { admin: boolean }) {
     return () => {
       listRequestRef.current += 1;
     };
-  }, [search, low, inactive]);
+  }, [search, low, inactive, status]);
 
   const categories = useMemo(
     () => Array.from(new Set(list.map(p => p.category).filter(Boolean))).sort(),
@@ -974,7 +974,7 @@ function Adjust() {
     } catch (x: any) {
       setErr(x.message || 'Could not post the adjustment.');
 
-      if (!(x instanceof ApiError) || x.code !== 'NETWORK') {
+      if (!mayHaveSaved(x)) {
         key.current = crypto.randomUUID();
       }
     } finally {
