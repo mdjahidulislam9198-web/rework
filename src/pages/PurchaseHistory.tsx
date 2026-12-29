@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { call, mayHaveSaved } from '../api/client';
 import { ask } from '../lib/ui';
+import { Pager, SortTh, PAGE_SIZE, type Sort } from '../components/Paging';
 import { bdt, parseQty, qtyFmt } from '../lib/money';
 
 const box = 'rounded-md border border-slate-300 px-3 py-2';
@@ -37,9 +38,18 @@ function ReturnToVendor({ purchaseId, onDone }: { purchaseId: string; onDone: ()
 
 // ═══ HISTORY: list, open a bill, see its returns, return goods, reverse (reason required) ═══
 export default function PurchaseHistory() {
-  const [list, setList] = useState<any[]>([]); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [d, setD] = useState<any>(null); const [err, setErr] = useState('');
-  const load = () => call<any[]>('listPurchases', { search, from: from || undefined, to: to || undefined }).then(setList).catch(e => setErr(e.message));
-  useEffect(() => { load(); }, [search, from, to]);
+  const [list, setList] = useState<any[]>([]); const [sort, setSort] = useState<Sort>({ sort: 'date', dir: 'desc' }); const [page, setPage] = useState(1); const [info, setInfo] = useState({ total: 0, pages: 1 }); const latest = useRef(0); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [d, setD] = useState<any>(null); const [err, setErr] = useState('');
+  const load = () => {
+    const id = ++latest.current;                                   // a slow older reply must not replace a newer one
+    return call<any>('listPurchases', { search, from: from || undefined, to: to || undefined, page, size: PAGE_SIZE, ...sort }).then(r => {
+      if (id !== latest.current) return;
+      const rows = Array.isArray(r) ? r : r.rows;                  // a backend that is not updated yet returns a plain list
+      setList(rows); setInfo(Array.isArray(r) ? { total: rows.length, pages: 1 } : { total: r.total, pages: r.pages });
+      if (!Array.isArray(r) && r.page !== page) setPage(r.page);
+    }).catch(e => setErr(e.message));
+  };
+  useEffect(() => { load(); }, [search, from, to, sort, page]);
+  useEffect(() => { setPage(1); }, [search, from, to, sort]);
   const open = (id: string) => call('getPurchase', { purchaseId: id }).then(setD).catch((e: any) => setErr(e.message));
   const refresh = () => { open(d.purchase.purchaseId); load(); };
   async function reverse(txnId: string, what: string, after: () => void) {
@@ -51,9 +61,10 @@ export default function PurchaseHistory() {
     <div className="space-y-3">{err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <div className="flex flex-wrap gap-2"><input aria-label="Search bill or vendor" className={box} placeholder="Search bill or vendor" value={search} onChange={e => setSearch(e.target.value)} /><input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Bill</th><th>Date</th><th>Vendor</th><th className="text-right">Total</th><th>Status</th></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Bill" k="invoice" sort={sort} onSort={setSort} /><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Vendor" k="vendor" sort={sort} onSort={setSort} /><SortTh label="Total" k="total" sort={sort} onSort={setSort} right /><th>Status</th></tr></thead>
           <tbody>{list.map(s => <tr key={s.purchaseId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.purchaseId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.vendorName}</td><td className="text-right">{bdt(s.total)}</td><td>{status(s)}{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
-          {!list.length && <p className="p-3 text-slate-500">No purchases found.</p>}</div>
+          {!list.length && <p className="p-3 text-slate-500">No purchases found.</p>}
+          <Pager page={page} pages={info.pages} total={info.total} onPage={setPage} /></div>
         {d && <div className="space-y-2 rounded-md border border-slate-200 bg-white p-4"><h3 className="text-lg font-semibold">{d.purchase.invoiceNo}</h3><p className="text-sm text-slate-600">{d.purchase.date} · {d.purchase.vendor?.name} · pay by {d.purchase.dueDate}</p>
           <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitCost)}</td><td className="text-right">{bdt(i.lineTotal)}</td></tr>)}</tbody></table>
           <div className="text-sm">{d.purchase.vatTotal > 0 && <div>Input VAT {bdt(d.purchase.vatTotal)}</div>}<b>Total {bdt(d.purchase.total)}</b>{d.purchase.returned > 0 && <> · Returned {bdt(d.purchase.returned)}</>} · Paid {bdt(d.purchase.paid)} · Owed {bdt(d.purchase.due)}</div>
