@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { call } from '../api/client';
+import { Pager, SortTh, PAGE_SIZE, type Sort } from '../components/Paging';
 import { ask } from '../lib/ui';
 import { useAuth } from '../auth';
 import { bdt, qtyFmt } from '../lib/money';
@@ -14,14 +15,23 @@ const statusOf = (s: any) => (s.returned && s.returned >= s.total ? 'RETURNED' :
 // ═══ Sales list and invoice detail, with returns. Admins can reverse a sale or a return (a reason is required) ═══
 export default function Sales() {
   const admin = useAuth().user?.role === 'ADMIN';
-  const [list, setList] = useState<any[]>([]); const [url] = useSearchParams(); const [search, setSearch] = useState(url.get('q') || ''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [list, setList] = useState<any[]>([]); const [sort, setSort] = useState<Sort>({ sort: 'date', dir: 'desc' }); const [page, setPage] = useState(1); const [info, setInfo] = useState({ total: 0, pages: 1 }); const latest = useRef(0); const [url] = useSearchParams(); const [search, setSearch] = useState(url.get('q') || ''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [d, setD] = useState<any>(null); const [err, setErr] = useState(''); const [pdfBusy, setPdfBusy] = useState(false);
   async function invoice(force = false) {
     setErr(''); setPdfBusy(true);
     try { const r: any = await call('getInvoice', { saleId: d.sale.saleId, force }); downloadPdf(r.base64, r.name); } catch (e: any) { setErr(e.message); } finally { setPdfBusy(false); }
   }
-  const load = () => call<any[]>('listSales', { search, from: from || undefined, to: to || undefined }).then(setList).catch(e => setErr(e.message));
-  useEffect(() => { load(); }, [search, from, to]);
+  const load = () => {
+    const id = ++latest.current;                                   // a slow older reply must not replace a newer one
+    return call<any>('listSales', { search, from: from || undefined, to: to || undefined, page, size: PAGE_SIZE, ...sort }).then(r => {
+      if (id !== latest.current) return;
+      const rows = Array.isArray(r) ? r : r.rows;                  // a backend that is not updated yet returns a plain list
+      setList(rows); setInfo(Array.isArray(r) ? { total: rows.length, pages: 1 } : { total: r.total, pages: r.pages });
+      if (!Array.isArray(r) && r.page !== page) setPage(r.page);
+    }).catch(e => setErr(e.message));
+  };
+  useEffect(() => { load(); }, [search, from, to, sort, page]);
+  useEffect(() => { setPage(1); }, [search, from, to, sort]);
   const open = (id: string) => call('getSale', { saleId: id }).then(setD).catch((e: any) => setErr(e.message));
   const refresh = () => { open(d.sale.saleId); load(); };
   async function reverse() {
@@ -42,11 +52,11 @@ export default function Sales() {
       <div className="flex flex-wrap gap-2"><input aria-label="Search invoice or customer" className={box} placeholder="Search invoice or customer" value={search} onChange={e => setSearch(e.target.value)} />
         <input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Invoice</th><th>Date</th><th>Customer</th><th className="text-right">Total</th><th>Status</th></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Invoice" k="invoice" sort={sort} onSort={setSort} /><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Customer" k="customer" sort={sort} onSort={setSort} /><SortTh label="Total" k="total" sort={sort} onSort={setSort} right /><th>Status</th></tr></thead>
           <tbody>{list.map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.customerName}</td><td className="text-right">{bdt(s.total)}</td>
             <td><span className={'rounded px-1 ' + (badge[statusOf(s)] || '')}>{statusOf(s)}</span>{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
           {!list.length && <p className="p-3 text-slate-500">No sales found.</p>}
-          {list.length >= 200 && <p className="p-3 text-sm text-slate-500">Showing the newest 200 sales. Search or set dates to find older ones.</p>}</div>
+          <Pager page={page} pages={info.pages} total={info.total} onPage={setPage} /></div>
         {d && <div className="space-y-3 rounded-md border border-slate-200 bg-white p-4">
           <div><h3 className="text-lg font-semibold">{d.sale.invoiceNo}</h3><p className="text-sm text-slate-600">{d.sale.date} · {d.sale.customer?.name} · due {d.sale.dueDate}</p></div>
           <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitPrice)}</td><td className="text-right">{bdt(i.lineGross)}</td></tr>)}</tbody></table>
