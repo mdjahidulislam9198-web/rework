@@ -164,15 +164,15 @@ function VendorReport() {
       ['Vendor', 'Total purchases', 'Total paid', 'Outstanding'],
       ...rows.map((row) => [
         row.name,
-        money(row.totalPurchases),
-        money(row.totalPaid),
-        money(row.outstanding),
+        row.totalPurchases / 100,
+        row.totalPaid / 100,
+        row.outstanding / 100,
       ]),
       [
         'Total',
-        money(totals?.totalPurchases),
-        money(totals?.totalPaid),
-        money(totals?.outstanding),
+        (totals?.totalPurchases ?? 0) / 100,
+        (totals?.totalPaid ?? 0) / 100,
+        (totals?.outstanding ?? 0) / 100,
       ],
     ]);
   };
@@ -371,10 +371,10 @@ function PayableAging() {
       ['Vendor', ...report.labels, 'Total outstanding'],
       ...rows.map((row) => [
         row.name,
-        ...row.buckets.map(money),
-        money(row.total),
+        ...row.buckets.map((v) => v / 100),
+        row.total / 100,
       ]),
-      ['Total', ...report.totals.map(money), money(report.total)],
+      ['Total', ...report.totals.map((v) => v / 100), report.total / 100],
     ]);
   };
 
