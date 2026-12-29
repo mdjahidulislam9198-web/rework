@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, call } from '../api/client';
+import { call, mayHaveSaved } from '../api/client';
 import { ask } from '../lib/ui';
 import PurchaseHistory from './PurchaseHistory';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
@@ -406,7 +406,7 @@ function NewPurchase() {
     } catch (e: any) {
       setErr(
         (e.message || 'The purchase could not be saved.') +
-          (e instanceof ApiError && e.code === 'NETWORK'
+          (mayHaveSaved(e)
             ? ' You can retry. The same request key is retained to help prevent duplicate posting.'
             : ''),
       );
