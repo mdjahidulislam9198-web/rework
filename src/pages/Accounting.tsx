@@ -167,7 +167,7 @@ function SectionHeading({
 }) {
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-700">
+      <p className="text-xs font-semibold text-sky-700">
         {eyebrow}
       </p>
       <h2 className="mt-1 text-lg font-bold text-slate-900">{title}</h2>
@@ -409,7 +409,7 @@ function Report({ tab }: { tab: string }) {
 
             <div className="overflow-x-auto">
               <table className="w-full min-w-[600px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
                     {report.head.map((heading, index) => (
                       <th
@@ -669,7 +669,7 @@ function ChartOfAccounts() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[680px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-50 text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Code</th>
                   <th className="px-4 py-3">Account name</th>
@@ -694,7 +694,7 @@ function ChartOfAccounts() {
                         <div>
                           <span className="font-semibold text-slate-800">{item.name}</span>
                           {item.isSystem && (
-                            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">
                               SYSTEM
                             </span>
                           )}
@@ -779,7 +779,7 @@ export default function Accounting() {
       <div className="overflow-hidden rounded-3xl bg-slate-950 p-5 text-white shadow-sm sm:p-7 print:hidden">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">
+            <p className="text-xs font-semibold text-sky-300">
               Financial management
             </p>
             <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
