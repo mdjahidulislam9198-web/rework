@@ -739,6 +739,12 @@ export default function Dashboard() {
 
           call<any>('inventoryValuation', {
             asOf: today,
+          }),
+
+          // Same source as the analytics panel, so both "net sales" figures agree.
+          call<SalesAnalyticsData>('salesDashboardAnalytics', {
+            from: today,
+            to: today,
           })
         );
       }
@@ -814,21 +820,27 @@ export default function Dashboard() {
         }
       }
 
+      // Opening dues brought forward are not sales.
       const validTodayRows = Array.isArray(todayRows)
-        ? todayRows as Sale[]
+        ? (todayRows as (Sale & { docType?: string })[]).filter(sale => sale.docType !== 'OPENING')
+        : null;
+
+      const todayAnalytics: SalesAnalyticsData | null = admin
+        ? read(7, 'Today net sales')
         : null;
 
       setData({
-        todaySales: validTodayRows
-          ? validTodayRows.reduce(
-              (sum, sale) => sum + netSale(sale),
-              0
-            )
-          : null,
+        todaySales: admin
+          ? todayAnalytics ? Number(todayAnalytics.totalSales || 0) : null
+          : validTodayRows
+            ? validTodayRows.reduce((sum, sale) => sum + netSale(sale), 0)
+            : null,
 
-        todayCount: validTodayRows
-          ? validTodayRows.length
-          : null,
+        todayCount: admin
+          ? todayAnalytics ? Number(todayAnalytics.invoiceCount || 0) : null
+          : validTodayRows
+            ? validTodayRows.length
+            : null,
 
         recentSales: Array.isArray(recentRows)
           ? recentRows as Sale[]
