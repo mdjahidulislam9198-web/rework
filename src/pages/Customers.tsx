@@ -11,6 +11,7 @@ import { ask } from '../lib/ui';
 import { useAuth } from '../auth';
 import { bdt, parseBdt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
+import PartyEditor from '../components/PartyEditor';
 import PayLines, {
   emptyLine,
   toPayload,
@@ -346,10 +347,12 @@ function Detail({
   id,
   admin,
   onChange,
+  onStatus,
 }: {
   id: string;
   admin: boolean;
   onChange: () => void;
+  onStatus: (active: boolean) => void;
 }) {
   const [data, setData] = useState<CustomerDetails | null>(null);
   const [methods, setMethods] = useState<Method[]>([]);
@@ -578,6 +581,10 @@ function Detail({
           </div>
         </div>
       </section>
+
+      {!customer.isWalkIn && (
+        <PartyEditor kind="customer" id={id} party={customer} onStatus={onStatus} onSaved={() => { void load(); onChange(); }} />
+      )}
 
       {error && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -830,6 +837,7 @@ export default function Customers() {
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
+  const [showDisabled, setShowDisabled] = useState(false);
   const [selectedId, setSelectedId] = useState(searchParams.get('id') || '');
   const [showForm, setShowForm] = useState(searchParams.has('new'));
   const [drawerOpen, setDrawerOpen] = useState(Boolean(searchParams.get('id')));
@@ -854,7 +862,7 @@ export default function Customers() {
     setLoading(true);
 
     try {
-      const result = await call<Customer[]>('listCustomers', { search });
+      const result = await call<Customer[]>('listCustomers', { search, includeInactive: showDisabled });
 
       if (requestId !== listRequestRef.current) return;
 
@@ -875,7 +883,7 @@ export default function Customers() {
     return () => {
       listRequestRef.current += 1;
     };
-  }, [search]);
+  }, [search, showDisabled]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -1174,6 +1182,11 @@ export default function Customers() {
               onChange={e => setSearch(e.target.value)}
             />
           </div>
+
+          <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+            <input type="checkbox" checked={showDisabled} onChange={e => setShowDisabled(e.target.checked)} />
+            Show disabled customers
+          </label>
         </div>
 
         {loading ? (
@@ -1320,6 +1333,7 @@ export default function Customers() {
                   id={selectedId}
                   admin={admin}
                   onChange={loadCustomers}
+                  onStatus={active => { if (!active) setShowDisabled(true); }}
                 />
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
