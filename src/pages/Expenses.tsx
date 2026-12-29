@@ -52,28 +52,30 @@ export default function Expenses() {
   }
 
   return (
-    <div className="space-y-4"><h2 className="text-xl font-semibold">Expenses</h2>
+    <div className="space-y-4"><h2 className="font-bold">Expenses</h2>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <form onSubmit={save} className="grid gap-3 rounded-md border border-slate-200 bg-white p-4 sm:grid-cols-3">
+      <form onSubmit={save} aria-label="Add expense" className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-3">
+        <h3 className="col-span-full font-semibold">Add an expense</h3>
         <label className="text-sm">Date (blank = today)<input type="date" className={box} value={f.date} onChange={set('date')} /></label>
         <label className="text-sm">Category *<select className={box} value={f.categoryId} onChange={set('categoryId')} required><option value="">Choose…</option>{cats.filter(c => c.isActive).map(c => <option key={c.categoryId} value={c.categoryId}>{c.name}</option>)}</select></label>
         <label className="text-sm">Amount ৳ *<input className={box} inputMode="decimal" value={f.amount} onChange={set('amount')} required /></label>
         <label className="text-sm">Paid by<select className={box} value={f.method} onChange={set('method')}>{methods.map(m => <option key={m.code} value={m.code}>{m.label}</option>)}</select></label>
         <label className="text-sm">Reference<input className={box} value={f.reference} onChange={set('reference')} /></label>
         <label className="text-sm">Description *<input className={box} value={f.description} onChange={set('description')} required minLength={3} /></label>
-        <div><button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button></div></form>
+        <div className="col-span-full"><button className={btn} disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button></div></form>
       <details><summary className="cursor-pointer text-sm underline">Add expense category</summary>
         <form onSubmit={addCategory} className="mt-2 flex flex-wrap items-end gap-2">
           <label className="text-sm">Name<input className={box} value={cat.name} onChange={e => setCat({ ...cat, name: e.target.value })} required /></label>
           <label className="text-sm">Account<select className={box} value={cat.accountCode} onChange={e => setCat({ ...cat, accountCode: e.target.value })}>{accounts.filter(a => a.type === 'EXPENSE' && a.isActive && a.code !== '5100' && a.code !== '5300').map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}</select></label>
           <button className={btn}>Add category</button></form></details>
-      <div className="grid gap-2 sm:grid-cols-4">
+      <h3 className="pt-2 font-semibold">Expense history</h3>
+      <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4">
         <label className="text-sm">From<input type="date" className={box} value={filter.from} onChange={find('from')} /></label>
         <label className="text-sm">To<input type="date" className={box} value={filter.to} onChange={find('to')} /></label>
         <label className="text-sm">Category<select className={box} value={filter.categoryId} onChange={find('categoryId')}><option value="">All</option>{cats.map(c => <option key={c.categoryId} value={c.categoryId}>{c.name}</option>)}</select></label>
         <label className="text-sm">Search<input className={box} value={filter.search} onChange={find('search')} /></label></div>
       {!data ? <p className="text-slate-500">Loading…</p> : <>
-        <p className="text-sm">Total <b>{bdt(data.total)}</b> (reversed not counted) · <button type="button" className="underline" onClick={csv}>Download CSV</button></p>
+        <p className="rounded-xl border border-slate-200 bg-white p-4">Total <b className="block text-3xl tabular-nums">{bdt(data.total)}</b> Reversed expenses are not counted. <button type="button" className="underline" onClick={csv}>Download CSV</button></p>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Category" k="category" sort={sort} onSort={setSort} /><th>Description</th><SortTh label="Amount" k="amount" sort={sort} onSort={setSort} right /><th>Status</th><th></th></tr></thead>
           <tbody>{data.rows.map((r: any) => <tr key={r.expenseId} className="border-b"><td>{r.date}</td><td>{r.category}</td>
             <td>{r.description}{sel === r.expenseId && <div className="text-xs text-slate-500">{r.expenseId} · {r.method}{r.reference && ' · Ref ' + r.reference} · {r.journalId} · by {r.createdBy}</div>}</td>
