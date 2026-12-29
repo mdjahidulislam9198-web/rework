@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../api/client';
 import { bdt } from '../lib/money';
 import { downloadCsv } from '../lib/ui';
@@ -79,7 +79,6 @@ export default function Receivables() {
   const [report, setReport] = useState<Report | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [search, setSearch] = useState('');
-  const [showOwingOnly, setShowOwingOnly] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const requestRef = useRef(0);
@@ -119,21 +118,17 @@ export default function Receivables() {
 
     const query = search.trim().toLowerCase();
 
-    return report.rows.filter(customer => {
-      const matchesSearch =
+    return report.rows.filter(
+      customer =>
         !query ||
         customer.name.toLowerCase().includes(query) ||
-        (customer.phone || '').toLowerCase().includes(query);
+        (customer.phone || '').toLowerCase().includes(query),
+    );
+  }, [report, search]);
 
-      const matchesBalance = !showOwingOnly || customer.total > 0;
-
-      return matchesSearch && matchesBalance;
-    });
-  }, [report, search, showOwingOnly]);
-
-  const customerCount = report?.rows.length || 0;
-  const owingCount = report?.rows.filter(c => c.total > 0).length || 0;
-  const settledCount = customerCount - owingCount;
+  // The report lists only customers who owe something. The first bucket is "Not yet due".
+  const owingCount = report?.rows.length || 0;
+  const overdueCount = report?.rows.filter(c => c.buckets.slice(1).some(Boolean)).length || 0;
 
   function toggleCustomer(id: string) {
     setExpanded(current =>
@@ -317,10 +312,10 @@ export default function Receivables() {
               tone="amber"
             />
             <Metric
-              label="Settled customers"
-              value={String(settledCount)}
-              description="Clear"
-              tone="green"
+              label="Customers overdue"
+              value={String(overdueCount)}
+              description="Past due"
+              tone="amber"
             />
             <Metric
               label="Ledger difference"
@@ -397,7 +392,7 @@ export default function Receivables() {
             </div>
 
             <div className="border-b border-slate-100 bg-slate-50/70 p-4">
-              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
                 <input
                   className={input}
                   placeholder="Search customer name or phone…"
@@ -405,15 +400,6 @@ export default function Receivables() {
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                 />
-
-                <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={showOwingOnly}
-                    onChange={e => setShowOwingOnly(e.target.checked)}
-                  />
-                  Owing only
-                </label>
 
                 <button
                   type="button"
@@ -456,9 +442,8 @@ export default function Receivables() {
                     const isOpen = expanded.includes(customer.customerId);
 
                     return (
-                      <>
+                      <Fragment key={customer.customerId}>
                         <tr
-                          key={customer.customerId}
                           className="cursor-pointer transition hover:bg-sky-50"
                           onClick={() => toggleCustomer(customer.customerId)}
                         >
@@ -503,7 +488,7 @@ export default function Receivables() {
                         </tr>
 
                         {isOpen && (
-                          <tr key={`${customer.customerId}-details`}>
+                          <tr>
                             <td
                               colSpan={report.labels.length + 3}
                               className="bg-slate-50 p-3 sm:p-4"
@@ -567,7 +552,7 @@ export default function Receivables() {
                             </td>
                           </tr>
                         )}
-                      </>
+                      </Fragment>
                     );
                   })}
                 </tbody>
