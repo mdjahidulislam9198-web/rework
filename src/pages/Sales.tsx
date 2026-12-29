@@ -47,17 +47,17 @@ export default function Sales() {
     setErr(''); try { await call('reverseDocument', { txnId, reason }); refresh(); } catch (e: any) { setErr(e.message); }
   }
   return (
-    <div className="space-y-4"><h2 className="text-xl font-semibold">Sales</h2>
+    <div className="space-y-4"><h2 className="font-bold">Sales</h2>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      <div className="flex flex-wrap gap-2"><input aria-label="Search invoice or customer" className={box} placeholder="Search invoice or customer" value={search} onChange={e => setSearch(e.target.value)} />
-        <input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]"><label>Search<input aria-label="Search invoice or customer" className={box} placeholder="Search invoice or customer" value={search} onChange={e => setSearch(e.target.value)} /></label>
+        <label>From<input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /></label><label>To<input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></label></div>
+      <div className={'grid items-start gap-4 ' + (d ? 'xl:grid-cols-[minmax(0,1fr)_28rem]' : '')}>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Invoice" k="invoice" sort={sort} onSort={setSort} /><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Customer" k="customer" sort={sort} onSort={setSort} /><SortTh label="Total" k="total" sort={sort} onSort={setSort} right /><th>Status</th></tr></thead>
           <tbody>{list.map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.customerName}</td><td className="text-right">{bdt(s.total)}</td>
             <td><span className={'rounded px-1 ' + (badge[statusOf(s)] || '')}>{statusOf(s)}</span>{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
           {!list.length && <p className="p-3 text-slate-500">No sales found.</p>}
           <Pager page={page} pages={info.pages} total={info.total} onPage={setPage} /></div>
-        {d && <div className="space-y-3 rounded-md border border-slate-200 bg-white p-4">
+        {d && <div className="order-first space-y-3 rounded-xl border border-slate-200 bg-white p-4 xl:order-none">
           <div><h3 className="text-lg font-semibold">{d.sale.invoiceNo}</h3><p className="text-sm text-slate-600">{d.sale.date} · {d.sale.customer?.name} · due {d.sale.dueDate}</p></div>
           <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitPrice)}</td><td className="text-right">{bdt(i.lineGross)}</td></tr>)}</tbody></table>
           <div className="text-sm">{d.sale.vatTotal > 0 && <div>VAT {bdt(d.sale.vatTotal)}</div>}{d.sale.discount > 0 && <div>Discount {bdt(d.sale.discount)}</div>}
@@ -71,8 +71,8 @@ export default function Sales() {
             {admin && <button className="mr-3 underline disabled:opacity-50" disabled={pdfBusy} onClick={() => creditNote(r.returnId)}>Credit note (PDF)</button>}
             {admin && r.status === 'POSTED' && <button className="underline" onClick={() => reverseReturn(r.txnId)}>Reverse return</button>}</div>)}</div>}
           {admin && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <ReturnItems key={d.sale.saleId} saleId={d.sale.saleId} onDone={refresh} />}
-          <div className="flex gap-4 text-sm"><button className="underline disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice()}>{pdfBusy ? 'Preparing…' : 'Download invoice (PDF)'}</button>
-            {admin && <button className="underline disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice(true)} title="Rebuild with the current business details">Rebuild PDF</button>}
-            {admin && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <button className="underline" onClick={reverse}>Reverse this sale</button>}</div></div>}</div></div>
+          <div className="flex flex-wrap gap-2"><button className="rounded-lg border border-slate-400 px-4 font-medium disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice()}>{pdfBusy ? 'Preparing…' : 'Download invoice (PDF)'}</button>
+            {admin && <button className="rounded-lg border border-slate-400 px-4 font-medium disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice(true)} title="Rebuild with the current business details">Rebuild PDF</button>}
+            {admin && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <button className="rounded-lg border border-red-700 px-4 font-medium text-red-700" onClick={reverse}>Reverse this sale</button>}</div></div>}</div></div>
   );
 }
