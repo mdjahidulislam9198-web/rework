@@ -10,6 +10,7 @@ import { call } from '../api/client';
 import { ask } from '../lib/ui';
 import { bdt, parseBdt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
+import PartyEditor from '../components/PartyEditor';
 import PayLines, {
   emptyLine,
   toPayload,
@@ -28,6 +29,8 @@ type Vendor = {
   address?: string;
   termsDays: number;
   outstanding: number;
+  notes?: string;
+  isActive?: boolean;
 };
 
 type Bill = {
@@ -435,9 +438,11 @@ function Statement({ id }: { id: string }) {
 function VendorAccount({
   id,
   onChange,
+  onStatus,
 }: {
   id: string;
   onChange: () => void;
+  onStatus: (active: boolean) => void;
 }) {
   const [data, setData] = useState<VendorDetails | null>(null);
   const [methods, setMethods] = useState<Method[]>([]);
@@ -775,6 +780,8 @@ function VendorAccount({
           </div>
         </div>
       </section>
+
+      <PartyEditor kind="vendor" id={id} party={vendor} onStatus={onStatus} onSaved={() => { void load(); onChange(); }} />
 
       {err && <ErrorMessage>{err}</ErrorMessage>}
 
@@ -1229,6 +1236,7 @@ export default function Vendors() {
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [search, setSearch] = useState('');
+  const [showDisabled, setShowDisabled] = useState(false);
   const [selectedId, setSelectedId] = useState('');
   const [showCreate, setShowCreate] = useState(url.has('new'));
 
@@ -1254,6 +1262,7 @@ export default function Vendors() {
     try {
       const result = await call<Vendor[]>('listVendors', {
         search: searchTerm,
+        includeInactive: showDisabled,
       });
 
       if (requestId !== requestRef.current) return;
@@ -1285,7 +1294,7 @@ export default function Vendors() {
     return () => {
       requestRef.current += 1;
     };
-  }, [search]);
+  }, [search, showDisabled]);
 
   const totals = useMemo(() => ({
     count: vendors.length,
@@ -1569,6 +1578,11 @@ export default function Vendors() {
               />
             </div>
 
+            <label className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+              <input type="checkbox" checked={showDisabled} onChange={(e) => setShowDisabled(e.target.checked)} />
+              Show disabled vendors
+            </label>
+
             <div className="mt-3 flex items-center justify-between">
               <span className="text-[11px] text-slate-400">
                 {loading ? 'Loading suppliers…' : 'Supplier accounts'}
@@ -1683,6 +1697,7 @@ export default function Vendors() {
               key={selectedId}
               id={selectedId}
               onChange={() => void load()}
+              onStatus={(active) => { if (!active) setShowDisabled(true); }}
             />
           ) : (
             <section
