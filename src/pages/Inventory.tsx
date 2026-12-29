@@ -127,7 +127,7 @@ function SectionHeading({
 }) {
   return (
     <div>
-      <div className="text-xs font-bold uppercase tracking-widest text-sky-700">
+      <div className="text-xs font-bold text-sky-700">
         {eyebrow}
       </div>
       <h3 className="mt-1 text-xl font-bold tracking-tight text-slate-900">
@@ -579,9 +579,9 @@ function Products({ admin }: { admin: boolean }) {
       )}
 
       <div className={panel + ' p-4 sm:p-5'}>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_190px_190px_190px]">
+        <div className="grid gap-3 md:grid-cols-2 md:grid-cols-2 2xl:grid-cols-[minmax(220px,1fr)_190px_190px_190px]">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <label className="mb-1.5 block text-xs font-semibold text-slate-500">
               Search products
             </label>
             <input
@@ -594,7 +594,7 @@ function Products({ admin }: { admin: boolean }) {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <label className="mb-1.5 block text-xs font-semibold text-slate-500">
               Category
             </label>
             <select aria-label="Filter by category" className={input} value={category} onChange={e => setCategory(e.target.value)}>
@@ -604,7 +604,7 @@ function Products({ admin }: { admin: boolean }) {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <label className="mb-1.5 block text-xs font-semibold text-slate-500">
               Stock status
             </label>
             <select aria-label="Filter by stock status" className={input} value={status} onChange={e => setStatus(e.target.value)}>
@@ -616,7 +616,7 @@ function Products({ admin }: { admin: boolean }) {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <label className="mb-1.5 block text-xs font-semibold text-slate-500">
               Sort products
             </label>
             <select aria-label="Sort products" className={input} value={sort} onChange={e => setSort(e.target.value)}>
@@ -791,7 +791,7 @@ function Products({ admin }: { admin: boolean }) {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-xs text-slate-500">
                     <th className="px-4 py-3 font-semibold">Product</th>
                     <th className="px-4 py-3 text-right font-semibold">Available stock</th>
                     <th className="px-4 py-3 text-right font-semibold">Selling price</th>
@@ -1005,7 +1005,7 @@ function Adjust() {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <form onSubmit={submit} className={panel + ' space-y-5 p-4 sm:p-6'}>
           <div>
             <h3 className="font-bold text-slate-900">Adjustment details</h3>
@@ -1067,7 +1067,7 @@ function Adjust() {
                 ? 'border-red-200 bg-red-50'
                 : 'border-emerald-200 bg-emerald-50')
             }>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <div className="text-xs font-semibold text-slate-500">
                 Estimated stock after adjustment
               </div>
               <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">
@@ -1399,7 +1399,7 @@ function Valuation() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-xs text-slate-500">
                     <th className="px-4 py-3">{head('name', 'Product')}</th>
                     <th className="px-4 py-3 text-right">{head('qty', 'Quantity')}</th>
                     <th className="px-4 py-3 text-right">{head('avgCost', 'Avg cost')}</th>
@@ -1491,9 +1491,6 @@ export default function Inventory() {
       <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950 p-5 text-white shadow-sm sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-bold uppercase tracking-[0.2em] text-sky-300">
-              Store management
-            </div>
             <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
               Inventory
             </h2>
