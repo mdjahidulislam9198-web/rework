@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { call } from '../api/client';
 
@@ -267,7 +266,7 @@ export default function Settings() {
         </div>
       )}
 
-      <form onSubmit={save} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <form onSubmit={save} className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* Settings form */}
         <div className="space-y-6">
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -414,7 +413,7 @@ export default function Settings() {
         <aside className="space-y-4 lg:sticky lg:top-36">
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <p className="text-xs font-semibold text-slate-500">
                 Live preview
               </p>
               <h2 className="mt-1 font-semibold text-slate-900">Invoice identity</h2>
@@ -426,7 +425,7 @@ export default function Settings() {
             <div className="m-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5">
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-700">
+                  <p className="text-xs font-bold text-sky-700">
                     Invoice
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
@@ -475,7 +474,7 @@ export default function Settings() {
               </div>
 
               {values.BIN && (
-                <p className="mt-4 border-t border-slate-200 pt-3 text-[10px] text-slate-500">
+                <p className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-500">
                   BIN: {values.BIN}
                 </p>
               )}
