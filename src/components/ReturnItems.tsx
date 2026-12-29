@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, call } from '../api/client';
+import { call, mayHaveSaved } from '../api/client';
 import { bdt, parseQty, qtyFmt } from '../lib/money';
 
 const box = 'rounded-md border border-slate-300 px-3 py-2';
@@ -33,7 +33,7 @@ export default function ReturnItems({ saleId, onDone }: { saleId: string; onDone
       const r: any = await call('createSalesReturn', { saleId, items, saleable, reason, method }, key.current);
       setMsg(`Return ${r.returnId} saved: ${bdt(r.total)}. Off the due: ${bdt(r.appliedToDue)}. Refund to give: ${bdt(r.refunded)}.`);
       setInfo(null); setQty({}); setReason(''); onDone();
-    } catch (e: any) { setErr(e.message + (e instanceof ApiError && e.code === 'NETWORK' ? ' Press Save return again. It will not be saved twice.' : '')); }
+    } catch (e: any) { setErr(e.message + (mayHaveSaved(e) ? ' Press Save return again. It will not be saved twice.' : '')); }
     finally { setBusy(false); }
   }
 
