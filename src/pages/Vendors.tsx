@@ -1336,10 +1336,10 @@ export default function Vendors() {
       if (
         !Number.isInteger(days) ||
         days < 0 ||
-        days > 3650
+        days > 365
       ) {
         setErr(
-          'Payment terms must be a whole number between 0 and 3650 days.',
+          'Payment terms must be a whole number between 0 and 365 days.',
         );
         return;
       }
