@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { call } from '../api/client';
+import { useAuth } from '../auth';
 
 type User = {
   id: string;
@@ -81,6 +82,7 @@ function Metric({
 }
 
 export default function Users() {
+  const me = useAuth().user;
   const [users, setUsers] = useState<User[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -179,6 +181,14 @@ export default function Users() {
     user: User,
     action: 'reset' | 'toggle'
   ) {
+    const question =
+      action === 'reset'
+        ? `Reset ${user.username}? Their password stops working at once.`
+        : user.isActive
+          ? `Disable ${user.username}? They are signed out at once.`
+          : '';
+    if (question && !window.confirm(question)) return;
+
     setError('');
     setNotice('');
     setBusyId(user.id);
@@ -513,7 +523,8 @@ export default function Users() {
                         <button
                           type="button"
                           className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
-                          disabled={busyId === user.id}
+                          disabled={busyId === user.id || user.id === me?.id}
+                          title={user.id === me?.id ? 'You cannot do this to your own account' : undefined}
                           onClick={() => runUserAction(user, 'reset')}
                         >
                           {busyId === user.id
@@ -529,7 +540,8 @@ export default function Users() {
                               ? 'border border-red-200 text-red-600 hover:bg-red-50'
                               : 'border border-emerald-200 text-emerald-700 hover:bg-emerald-50')
                           }
-                          disabled={busyId === user.id}
+                          disabled={busyId === user.id || user.id === me?.id}
+                          title={user.id === me?.id ? 'You cannot do this to your own account' : undefined}
                           onClick={() => runUserAction(user, 'toggle')}
                         >
                           {user.isActive ? 'Disable' : 'Enable'}
