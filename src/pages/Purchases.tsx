@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import { call, mayHaveSaved } from '../api/client';
 import { ask } from '../lib/ui';
@@ -59,7 +58,7 @@ const card =
   'rounded-2xl border border-slate-200 bg-white shadow-sm';
 
 const th =
-  'px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-500';
+  'px-4 py-3 text-left text-xs font-bold text-slate-500';
 
 const td = 'px-4 py-3';
 
@@ -467,7 +466,7 @@ function NewPurchase() {
         <div className="border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-sky-700">
+              <p className="text-xs font-bold text-sky-700">
                 Step 1 · Supplier document
               </p>
               <h3 className="mt-1 text-lg font-bold text-slate-900">
@@ -572,7 +571,7 @@ function NewPurchase() {
       <section className={card + ' overflow-hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-sky-700">
+            <p className="text-xs font-bold text-sky-700">
               Step 2 · Purchase lines
             </p>
             <h3 className="mt-1 text-lg font-bold text-slate-900">
@@ -793,7 +792,7 @@ function NewPurchase() {
       {!!cart.length && (
         <section className={card + ' overflow-hidden'}>
           <div className="border-b border-slate-100 px-5 py-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-sky-700">
+            <p className="text-xs font-bold text-sky-700">
               Step 3 · Settlement
             </p>
             <h3 className="mt-1 text-lg font-bold text-slate-900">
@@ -801,7 +800,7 @@ function NewPurchase() {
             </h3>
           </div>
 
-          <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid gap-5 p-5 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="space-y-4">
               <div>
                 <h4 className="font-semibold text-slate-800">
@@ -848,7 +847,7 @@ function NewPurchase() {
             </div>
 
             <aside className="rounded-2xl bg-slate-900 p-5 text-white">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-xs font-semibold text-slate-400">
                 Purchase summary
               </p>
 
@@ -1059,7 +1058,7 @@ function History() {
 
       {/* Register filters */}
       <section className={card + ' grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_180px_180px_auto]'}>
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+        <label className="text-xs font-bold text-slate-500">
           Search supplier or invoice
           <input
             className={inputClass + ' mt-1.5'}
@@ -1069,7 +1068,7 @@ function History() {
           />
         </label>
 
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+        <label className="text-xs font-bold text-slate-500">
           From date
           <input
             type="date"
@@ -1079,7 +1078,7 @@ function History() {
           />
         </label>
 
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+        <label className="text-xs font-bold text-slate-500">
           To date
           <input
             type="date"
@@ -1199,7 +1198,7 @@ function History() {
           >
             <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-sky-700">
+                <p className="text-xs font-bold text-sky-700">
                   Purchase record
                 </p>
                 <h3 className="mt-1 text-xl font-bold text-slate-900">
@@ -1390,9 +1389,6 @@ export default function Purchases() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-sky-700">
-            Supplier management
-          </p>
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             Purchases
           </h2>
