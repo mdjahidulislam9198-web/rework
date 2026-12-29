@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { call } from '../api/client';
 import { bdt } from '../lib/money';
 import { downloadCsv } from '../lib/ui';
+import CheckBooks from '../components/CheckBooks';
 
 const TABS = [
   'Trial Balance',
@@ -812,6 +813,8 @@ export default function Accounting() {
           ))}
         </div>
       </div>
+
+      <CheckBooks />
 
       <div className="hidden print:block">
         <h1 className="text-2xl font-bold">UNIO — {tab}</h1>
