@@ -540,9 +540,6 @@ function Detail({
         <div className="bg-gradient-to-br from-sky-900 to-sky-700 p-5 text-white">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-sky-200">
-                Customer account
-              </p>
               <h2 className="mt-2 text-2xl font-bold text-white">
                 {customer.name}
               </h2>
@@ -572,11 +569,11 @@ function Detail({
 
         <div className="grid gap-3 p-4 text-sm sm:grid-cols-2">
           <div>
-            <p className="text-xs font-semibold uppercase text-slate-400">Address</p>
+            <p className="text-xs font-semibold text-slate-400">Address</p>
             <p className="mt-1 text-slate-700">{customer.address || 'Not provided'}</p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase text-slate-400">Credit terms</p>
+            <p className="text-xs font-semibold text-slate-400">Credit terms</p>
             <p className="mt-1 text-slate-700">{customer.creditDays || 0} days</p>
           </div>
         </div>
@@ -616,7 +613,7 @@ function Detail({
 
           <form onSubmit={receivePayment} className="space-y-4 p-4">
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="mb-2 text-xs font-semibold text-slate-500">
                 Payment method and amount
               </p>
               <PayLines
@@ -627,7 +624,7 @@ function Detail({
             </div>
 
             <div className="rounded-xl bg-slate-50 p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-xs font-semibold text-slate-500">
                 Payment allocation
               </p>
 
@@ -1006,7 +1003,7 @@ export default function Customers() {
       {/* Page heading */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">
+          <p className="text-xs font-bold text-sky-600">
             Customer management
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
@@ -1164,7 +1161,7 @@ export default function Customers() {
         <div className="border-b border-slate-100 p-4">
           <label
             htmlFor="customer-search"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+            className="mb-1.5 block text-xs font-semibold text-slate-500"
           >
             Search customers
           </label>
@@ -1301,9 +1298,6 @@ export default function Customers() {
           >
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wider text-sky-700">
-                  Customer workspace
-                </p>
                 <h2
                   id="customer-drawer-title"
                   className="mt-1 truncate text-lg font-bold text-slate-900"
