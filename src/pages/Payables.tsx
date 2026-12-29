@@ -1,4 +1,3 @@
-
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../api/client';
 import { bdt } from '../lib/money';
@@ -287,7 +286,7 @@ function VendorReport() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[650px] text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="bg-slate-50 text-xs text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Vendor</th>
                       <th className="px-5 py-3 text-right">Purchases</th>
@@ -485,7 +484,7 @@ function PayableAging() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="bg-slate-50 text-xs text-slate-500">
                     <tr>
                       <th className="px-4 py-3">Vendor</th>
                       {report.labels.map((label) => (
@@ -614,7 +613,7 @@ export default function Payables() {
       <div className="overflow-hidden rounded-3xl bg-slate-950 p-5 text-white shadow-sm sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">
+            <p className="text-xs font-semibold text-sky-300">
               Supplier finance
             </p>
             <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
