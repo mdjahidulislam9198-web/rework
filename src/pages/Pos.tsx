@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import { call, mayHaveSaved } from '../api/client';
 import { useAuth } from '../auth';
@@ -495,15 +494,9 @@ export default function Pos() {
       {/* Page heading */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-xs font-bold uppercase tracking-wider text-sky-700">
-            Point of sale
-          </div>
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             New sale
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Select products, prepare the bill and collect payment.
-          </p>
         </div>
 
         <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
@@ -591,50 +584,7 @@ export default function Pos() {
       )}
 
       {/* Main POS workspace */}
-      <div className="grid items-start gap-4 xl:grid-cols-[190px_minmax(0,1fr)_390px]">
-        {/* Category navigation */}
-        <aside className="hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm xl:block">
-          <div className="px-2 pb-3 pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-            Categories
-          </div>
-
-          <div className="space-y-1">
-            {cats.map(category => {
-              const count =
-                category === 'All'
-                  ? prods.length
-                  : prods.filter(p => catOf(p) === category).length;
-
-              return (
-                <button
-                  key={category}
-                  type="button"
-                  aria-pressed={cat === category}
-                  onClick={() => setCat(category)}
-                  className={
-                    'flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition ' +
-                    (cat === category
-                      ? 'bg-sky-700 font-semibold text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900')
-                  }
-                >
-                  <span className="truncate">{category}</span>
-                  <span
-                    className={
-                      'ml-2 rounded-lg px-2 py-0.5 text-xs ' +
-                      (cat === category
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-500')
-                    }
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
         {/* Product catalogue */}
         <section className="min-w-0 space-y-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
@@ -682,7 +632,7 @@ export default function Pos() {
             </div>
 
             {/* Mobile and tablet category filters */}
-            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 xl:hidden">
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 xl:flex-wrap">
               {cats.map(category => (
                 <button
                   key={category}
@@ -759,7 +709,7 @@ export default function Pos() {
           )}
 
           {!loading && !loadError && shown.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
               {shown.map(product => {
                 const selected = cart.find(
                   line => line.p.productId === product.productId,
@@ -842,7 +792,7 @@ export default function Pos() {
         {/* Checkout panel */}
         <section
           id="bill"
-          className="flex min-h-[420px] max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]"
+          className="flex min-h-[420px] max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-[4.75rem] xl:max-h-[calc(100vh-5.5rem)]"
         >
           <div className="bg-slate-900 px-4 py-4 text-white sm:px-5">
             <div className="flex items-center justify-between">
