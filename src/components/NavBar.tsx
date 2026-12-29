@@ -1,9 +1,7 @@
-
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
-// Top navigation. Desktop: hover (or keyboard focus) opens a dropdown.
-// Phones: tap to expand. The server enforces permissions.
+// Side navigation. Every page is visible at once; phones use a Menu button. The server enforces permissions.
 type Item = { to: string; label: string; hint: string; admin?: boolean };
 type Group = { label: string; icon: string; to?: string; items?: Item[] };
 
@@ -34,146 +32,83 @@ const GROUPS: Group[] = [
 ];
 
 const Icon = ({ d }: { d: string }) => (
-  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d={d} />
   </svg>
 );
 
-const isWide = () => window.matchMedia('(min-width: 1024px)').matches;
+const row = ({ isActive }: { isActive: boolean }) =>
+  'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 font-medium ' +
+  (isActive ? 'bg-accent text-white' : 'text-slate-800 hover:bg-sky-100');
 
-const top = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium transition-colors lg:w-auto lg:border-b-2 ';
-const tone = (on: boolean) => (on ? 'border-accent bg-sky-50 text-accent lg:bg-transparent' : 'border-transparent text-slate-700 hover:bg-sky-50 hover:text-accent');
+function readSize() {
+  try { return localStorage.getItem('unio-text') === 'large'; } catch { return false; }
+}
 
 export default function NavBar({ admin }: { admin: boolean }) {
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
-  const [open, setOpen] = useState('');
-  const timer = useRef<number | undefined>(undefined);
+  const [large, setLarge] = useState(readSize);
 
-  const cancel = () => window.clearTimeout(timer.current);
-  const close = () => {
-    cancel();
-    setMenu(false);
-    setOpen('');
-  };
-
-  const later = () => {
-    cancel();
-    timer.current = window.setTimeout(() => setOpen(''), 150);
-  };
-
-  useEffect(close, [pathname]);
+  useEffect(() => setMenu(false), [pathname]);
 
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('keydown', key);
-      cancel();
-    };
-  }, []);
+    document.documentElement.dataset.text = large ? 'large' : 'normal';
+    try { localStorage.setItem('unio-text', large ? 'large' : 'normal'); } catch { /* storage blocked */ }
+  }, [large]);
 
   return (
-    <div>
+    <div className="border-b border-slate-200 bg-white lg:sticky lg:top-[3.75rem] lg:max-h-[calc(100vh-3.75rem)] lg:w-64 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
       <button
         type="button"
-        className="my-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 lg:hidden"
+        className="m-3 min-h-11 rounded-lg border border-slate-400 px-4 font-medium lg:hidden"
         aria-expanded={menu}
         aria-controls="primary-navigation"
-        aria-label={menu ? 'Close navigation menu' : 'Open navigation menu'}
         onClick={() => setMenu(!menu)}
       >
-        {menu ? '☰ Close' : '☰ Menu'}
+        {menu ? '✕ Close menu' : '☰ Menu'}
       </button>
 
-      <nav
-        id="primary-navigation"
-        aria-label="Main"
-        className={(menu ? 'flex' : 'hidden') + ' max-h-[70vh] flex-col overflow-y-auto pb-2 lg:flex lg:max-h-none lg:flex-row lg:items-center lg:gap-1 lg:overflow-visible lg:pb-0'}
-      >
-        {GROUPS.map(g => {
-          if (g.to) {
+      <div id="primary-navigation" className={(menu ? 'block' : 'hidden') + ' p-3 lg:block'}>
+        <nav aria-label="Main" className="space-y-4">
+          {GROUPS.map(g => {
+            if (g.to) {
+              return (
+                <NavLink key={g.label} to={g.to} end={g.to === '/'} className={row}>
+                  <Icon d={g.icon} />
+                  {g.label}
+                </NavLink>
+              );
+            }
+
+            const items = g.items!.filter(i => admin || !i.admin);
+            if (!items.length) return null;
+
             return (
-              <NavLink
-                key={g.label}
-                to={g.to}
-                end={g.to === '/'}
-                onClick={close}
-                className={({ isActive }) => top + tone(isActive)}
-              >
-                <Icon d={g.icon} />
-                {g.label}
-              </NavLink>
+              <div key={g.label}>
+                <p className="flex items-center gap-3 px-3 pb-1 text-sm font-semibold text-slate-500">
+                  <Icon d={g.icon} />
+                  {g.label}
+                </p>
+                {items.map(i => (
+                  <NavLink key={i.to} to={i.to} title={i.hint} className={row}>
+                    <span className="pl-8">{i.label}</span>
+                  </NavLink>
+                ))}
+              </div>
             );
-          }
+          })}
+        </nav>
 
-          const items = g.items!.filter(i => admin || !i.admin);
-          if (!items.length) return null;
-
-          const active = items.some(i => pathname === i.to || pathname.startsWith(i.to + '/'));
-          const shown = open === g.label;
-
-          return (
-            <div
-              key={g.label}
-              className="relative"
-              onMouseEnter={() => {
-                if (isWide()) {
-                  cancel();
-                  setOpen(g.label);
-                }
-              }}
-              onMouseLeave={() => {
-                if (isWide()) later();
-              }}
-              onFocus={() => {
-                if (isWide()) {
-                  cancel();
-                  setOpen(g.label);
-                }
-              }}
-              onBlur={e => {
-                if (isWide() && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                  setOpen('');
-                }
-              }}
-            >
-              <button
-                type="button"
-                aria-haspopup="true"
-                aria-expanded={shown}
-                className={top + tone(active || shown)}
-                onClick={() => setOpen(isWide() ? g.label : shown ? '' : g.label)}
-              >
-                <Icon d={g.icon} />
-                {g.label}
-                <span aria-hidden="true" className={'ml-auto text-[10px] transition-transform lg:ml-1 ' + (shown ? 'rotate-180' : '')}>
-                  ▾
-                </span>
-              </button>
-
-              {shown && (
-                <div className="bg-sky-50/60 py-1 lg:absolute lg:left-0 lg:top-full lg:z-50 lg:w-64 lg:rounded-b-lg lg:border lg:border-sky-200 lg:bg-white lg:py-1.5 lg:shadow-xl">
-                  {items.map(i => (
-                    <NavLink
-                      key={i.to}
-                      to={i.to}
-                      onClick={close}
-                      className={({ isActive }) => 'block border-l-2 px-5 py-2 lg:px-4 ' + (isActive ? 'border-accent bg-sky-50 text-accent' : 'border-transparent text-slate-700 hover:bg-sky-50')}
-                    >
-                      <span className="block text-sm font-medium">{i.label}</span>
-                      <span className="block text-xs text-slate-500">{i.hint}</span>
-                    </NavLink>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
+        <button
+          type="button"
+          aria-pressed={large}
+          onClick={() => setLarge(!large)}
+          className="mt-5 min-h-11 w-full rounded-lg border border-slate-400 px-3 font-medium hover:bg-sky-100"
+        >
+          {large ? 'Normal text size' : 'Bigger text (A+)'}
+        </button>
+      </div>
     </div>
   );
 }
