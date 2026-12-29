@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, call } from '../api/client';
+import { call, mayHaveSaved } from '../api/client';
 import { useAuth } from '../auth';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
 import { downloadPdf } from '../lib/pdf';
@@ -437,7 +437,7 @@ export default function Pos() {
     } catch (e: any) {
       setErr(
         (e.message || 'The sale could not be saved.') +
-          (e instanceof ApiError && e.code === 'NETWORK'
+          (mayHaveSaved(e)
             ? ' You can retry. The same request key is retained to help prevent duplicate saving.'
             : ''),
       );
@@ -649,7 +649,9 @@ export default function Pos() {
                   value={q}
                   onChange={e => setQ(e.target.value)}
                   onKeyDown={e => {
-                    const first = shown.find(p => p.qty > 0);
+                    // A scanned or typed SKU must add that exact product, never a longer SKU that starts the same way.
+                    const term = q.trim().toLowerCase();
+                    const first = prods.find(p => p.sku.toLowerCase() === term) ?? shown.find(p => p.qty > 0);
                     if (e.key === 'Enter' && q.trim() && first) {
                       e.preventDefault();
                       add(first);
