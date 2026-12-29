@@ -194,7 +194,7 @@ function Layout() {
 
       <div role="banner" className="sticky top-0 z-40 shadow-sm">
         <div className="topbar bg-brand text-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
             <Link
               to="/"
               className="flex shrink-0 items-center gap-2"
@@ -241,22 +241,21 @@ function Layout() {
           </div>
         </div>
 
-        <div className="border-b border-sky-200 bg-white">
-          <div className="mx-auto max-w-7xl px-4">
-            <NavBar admin={user?.role === 'ADMIN'} />
-          </div>
-        </div>
       </div>
+
+      <div className="lg:flex lg:items-start">
+        <NavBar admin={user?.role === 'ADMIN'} />
 
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto max-w-7xl px-4 py-6 outline-none"
+        className="min-w-0 flex-1 px-4 py-6 outline-none lg:px-8"
       >
         <PageGuard key={location.pathname + location.search}>
           <Outlet />
         </PageGuard>
       </main>
+      </div>
     </div>
   );
 }
