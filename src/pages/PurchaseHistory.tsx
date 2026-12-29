@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, call } from '../api/client';
+import { call, mayHaveSaved } from '../api/client';
 import { ask } from '../lib/ui';
 import { bdt, parseQty, qtyFmt } from '../lib/money';
 
@@ -20,7 +20,7 @@ function ReturnToVendor({ purchaseId, onDone }: { purchaseId: string; onDone: ()
     try {
       const r: any = await call('createPurchaseReturn', { purchaseId, items, reason, method }, key.current);
       setMsg(`Return ${r.returnId} saved: ${bdt(r.total)}. Off what we owe: ${bdt(r.appliedToDue)}. Refund from vendor: ${bdt(r.refunded)}.`); setInfo(null); setQty({}); setReason(''); onDone();
-    } catch (e: any) { setErr(e.message + (e instanceof ApiError && e.code === 'NETWORK' ? ' Press Save return again. It will not be saved twice.' : '')); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e.message + (mayHaveSaved(e) ? ' Press Save return again. It will not be saved twice.' : '')); } finally { setBusy(false); }
   }
   return (
     <div className="space-y-2 text-sm">{msg && <p className="text-green-700">{msg}</p>}{err && <p role="alert" className="text-red-700">{err}</p>}
