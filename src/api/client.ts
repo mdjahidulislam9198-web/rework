@@ -52,6 +52,12 @@ type ApiResponse<T> = {
   data?: T;
 };
 
+// True when a write may already have been saved even though no success reply arrived.
+// Keep the same requestKey in that case, so pressing Save again cannot record it twice.
+const UNSURE = ['NETWORK', 'TIMEOUT', 'INVALID_RESPONSE', 'UPSTREAM_ERROR', 'UPSTREAM_NOT_JSON', 'SERVER_ERROR'];
+export const mayHaveSaved = (e: unknown) =>
+  e instanceof ApiError && (UNSURE.includes(e.code) || /^HTTP_5/.test(e.code));
+
 function notifyAuthLost() {
   if (authLostNotified) return;
 
