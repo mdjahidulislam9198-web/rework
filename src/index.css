@@ -32,3 +32,25 @@ main th.text-right { text-align: right; }
 .text-sky-600 { color: #0369a1; }
 :focus-visible { outline: 2px solid #0369a1; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+
+/* ═══ Comfort layer: larger text, higher contrast, bigger touch targets ═══ */
+@theme { --color-brand: #0B4F6C; --color-accent: #0B66A8; --color-accent-dark: #084C7E; }
+html { font-size: 106.25%; }
+html[data-text="large"] { font-size: 120%; }
+body { background: #F3F5F8; color: #14212B; line-height: 1.55; }
+h2 { color: #14212B; font-size: 1.75rem; }
+h3 { font-size: 1.15rem; }
+.text-xs { font-size: 0.82rem; }
+.text-slate-400, .text-slate-500 { color: #475569; }
+.topbar .text-slate-400, .topbar .text-slate-500 { color: #475569; }
+main input:not([type="checkbox"], [type="radio"]), main select { min-height: 2.75rem; }
+main input:not([type="checkbox"], [type="radio"]), main select, main textarea { border-color: #7C8A9B; }
+main input[type="checkbox"], main input[type="radio"] { width: 1.2rem; height: 1.2rem; }
+main button:not(.underline) { min-height: 2.6rem; }
+main button.underline, main td a { padding-block: 0.35rem; }
+main table { border-color: #D5DEE8; }
+main thead th { background: #E8EEF5; color: #14212B; font-weight: 600; }
+main th, main td { padding: 0.8rem 0.9rem; }
+main tbody tr:nth-child(even) { background: #F8FAFC; }
+main tbody tr:hover { background: #EAF4FD; }
+:focus-visible { outline: 3px solid #0B66A8; outline-offset: 2px; }
