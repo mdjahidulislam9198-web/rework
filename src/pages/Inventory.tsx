@@ -4,6 +4,7 @@ import { call, mayHaveSaved } from '../api/client';
 import { useAuth } from '../auth';
 import { downloadCsv } from '../lib/ui';
 import { bdt, parseBdt, parseQty, qtyFmt } from '../lib/money';
+import StockHistory from '../components/StockHistory';
 import { UNITS, isWhole, notWhole } from '../lib/units';
 
 type Product = {
@@ -174,6 +175,7 @@ function StatusPill({ low, active = true }: { low: boolean; active?: boolean }) 
 function Products({ admin }: { admin: boolean }) {
   const [list, setList] = useState<Product[]>([]);
   const [url] = useSearchParams();
+  const [history, setHistory] = useState<Product | null>(null);
 
   const [search, setSearch] = useState(url.get('q') || '');
   const [low, setLow] = useState(false);
@@ -379,6 +381,8 @@ function Products({ admin }: { admin: boolean }) {
   return (
     <div className="space-y-5">
       {err && <ErrorMessage>{err}</ErrorMessage>}
+
+      {history && <StockHistory productId={history.productId} name={history.name} onClose={() => setHistory(null)} />}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Metric
@@ -725,6 +729,7 @@ function Products({ admin }: { admin: boolean }) {
                       </div>
                       <div className="mt-2">
                         <StatusPill low={p.low} active={p.isActive} />
+                        <button type="button" className="ml-2 text-xs font-semibold text-sky-700 underline" onClick={() => setHistory(p)}>History</button>
                       </div>
                     </div>
                   </div>
@@ -820,6 +825,7 @@ function Products({ admin }: { admin: boolean }) {
                             </div>
                             <div className="mt-2">
                               <StatusPill low={p.low} active={p.isActive} />
+                        <button type="button" className="ml-2 text-xs font-semibold text-sky-700 underline" onClick={() => setHistory(p)}>History</button>
                             </div>
                           </div>
                         </div>
