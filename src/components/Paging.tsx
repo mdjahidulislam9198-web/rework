@@ -25,3 +25,11 @@ export function Pager({ page, pages, total, onPage }: { page: number; pages: num
     </div>
   );
 }
+
+// Orders the loaded rows in the browser too, so sorting works even with an older server.
+export function sortLocal<T>(rows: T[], s: Sort, keys: Record<string, (r: any) => string | number>): T[] {
+  const get = keys[s.sort];
+  if (!get) return rows;
+  const dir = s.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => { const x = get(a), y = get(b); return x < y ? -dir : x > y ? dir : 0; });
+}
