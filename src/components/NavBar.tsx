@@ -41,14 +41,9 @@ const row = ({ isActive }: { isActive: boolean }) =>
   'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 font-medium ' +
   (isActive ? 'bg-accent text-white' : 'hover:bg-white/10');
 
-function readSize() {
-  try { return localStorage.getItem('unio-text') === 'large'; } catch { return false; }
-}
-
 export default function NavBar({ admin }: { admin: boolean }) {
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
-  const [large, setLarge] = useState(readSize);
   const [slim, setSlim] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
@@ -58,27 +53,16 @@ export default function NavBar({ admin }: { admin: boolean }) {
 
   useEffect(() => setMenu(false), [pathname]);
 
+  // The ☰ button in the top bar: collapses on wide screens, opens the menu on phones.
   useEffect(() => {
-    document.documentElement.dataset.text = large ? 'large' : 'normal';
-    try { localStorage.setItem('unio-text', large ? 'large' : 'normal'); } catch { /* storage blocked */ }
-  }, [large]);
+    const toggle = () => (window.matchMedia('(min-width: 64rem)').matches ? setSlim(v => !v) : setMenu(v => !v));
+    window.addEventListener('unio-menu', toggle);
+    return () => window.removeEventListener('unio-menu', toggle);
+  }, []);
+
 
   return (
-    <div className={'sidebar border-b border-slate-200 bg-white lg:sticky lg:top-[3.75rem] lg:max-h-[calc(100vh-3.75rem)] lg:shrink-0 ' + (slim ? 'lg:w-20' : 'lg:w-64') + ' lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r'}>
-      <button
-        type="button"
-        className="m-3 min-h-11 rounded-lg border border-slate-400 px-4 font-medium lg:hidden"
-        aria-expanded={menu}
-        aria-controls="primary-navigation"
-        onClick={() => setMenu(!menu)}
-      >
-        {menu ? '✕ Close menu' : '☰ Menu'}
-      </button>
-
-      <button type="button" aria-pressed={slim} onClick={() => setSlim(!slim)} title={slim ? 'Expand menu' : 'Minimise menu'} className="m-3 hidden min-h-11 rounded-lg border border-slate-500 px-4 lg:block">
-        {slim ? '»' : '« Minimise'}
-      </button>
-
+    <div className={'sidebar border-b border-slate-200 bg-white lg:sticky lg:top-[3.75rem] lg:h-[calc(100vh-3.75rem)] lg:shrink-0 ' + (slim ? 'lg:w-20' : 'lg:w-64') + ' lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r'}>
       <div id="primary-navigation" className={(menu ? 'block' : 'hidden') + ' p-3 lg:block'}>
         <nav aria-label="Main" className="space-y-4">
           {GROUPS.map(g => {
@@ -113,14 +97,7 @@ export default function NavBar({ admin }: { admin: boolean }) {
           })}
         </nav>
 
-        <button
-          type="button"
-          aria-pressed={large}
-          onClick={() => setLarge(!large)}
-          className={'mt-5 min-h-11 w-full rounded-lg border border-slate-500 px-3 font-medium hover:bg-white/10' + (slim ? ' lg:hidden' : '')}
-        >
-          {large ? 'Normal text size' : 'Bigger text (A+)'}
-        </button>
+
       </div>
     </div>
   );
