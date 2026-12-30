@@ -1,7 +1,8 @@
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { call } from '../api/client';
-import { Pager, SortTh, PAGE_SIZE, type Sort } from '../components/Paging';
+import { downloadCsv } from '../lib/csv';
+import { Pager, SortTh, sortLocal, PAGE_SIZE, type Sort } from '../components/Paging';
 import { ask } from '../lib/ui';
 import { useAuth } from '../auth';
 import { bdt, qtyFmt } from '../lib/money';
@@ -20,6 +21,19 @@ export default function Sales() {
   async function invoice(force = false) {
     setErr(''); setPdfBusy(true);
     try { const r: any = await call('getInvoice', { saleId: d.sale.saleId, force }); downloadPdf(r.base64, r.name); } catch (e: any) { setErr(e.message); } finally { setPdfBusy(false); }
+  }
+  async function exportAll() {
+    setErr('');
+    try {
+      const all: any[] = [];
+      for (let n = 1, pages = 1; n <= pages; n++) {
+        const r: any = await call('listSales', { search, from: from || undefined, to: to || undefined, page: n, size: 500, limit: 500, ...sort });
+        if (Array.isArray(r)) { all.push(...r); break; }
+        all.push(...r.rows); pages = r.pages;
+      }
+      downloadCsv('sales', [['Invoice', 'Date', 'Customer', 'Total (BDT)', 'Paid', 'Due', 'VAT', 'Discount', 'Status'],
+        ...all.map(x => [x.invoiceNo, x.date, x.customerName, x.total / 100, x.paid / 100, x.due / 100, x.vatTotal / 100, x.discount / 100, x.payStatus])]);
+    } catch (e: any) { setErr(e.message); }
   }
   const load = () => {
     const id = ++latest.current;                                   // a slow older reply must not replace a newer one
@@ -47,13 +61,13 @@ export default function Sales() {
     setErr(''); try { await call('reverseDocument', { txnId, reason }); refresh(); } catch (e: any) { setErr(e.message); }
   }
   return (
-    <div className="space-y-4"><h2 className="font-bold">Sales</h2>
+    <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">Sales</h2><button type="button" className="rounded-lg border border-emerald-700 bg-white px-4 py-2 font-semibold text-emerald-800" onClick={exportAll}>⬇ Export to Excel</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]"><label>Search<input aria-label="Search invoice or customer" className={box} placeholder="Search invoice or customer" value={search} onChange={e => setSearch(e.target.value)} /></label>
         <label>From<input type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /></label><label>To<input type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></label></div>
       <div className={'grid items-start gap-4 ' + (d ? 'xl:grid-cols-[minmax(0,1fr)_28rem]' : '')}>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Invoice" k="invoice" sort={sort} onSort={setSort} /><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Customer" k="customer" sort={sort} onSort={setSort} /><SortTh label="Total" k="total" sort={sort} onSort={setSort} right /><th>Status</th></tr></thead>
-          <tbody>{list.map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.customerName}</td><td className="text-right">{bdt(s.total)}</td>
+          <tbody>{sortLocal(list, sort, { invoice: r => r.invoiceNo, date: r => r.date, customer: r => String(r.customerName).toLowerCase(), total: r => r.total, due: r => r.due }).map(s => <tr key={s.saleId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.saleId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.customerName}</td><td className="text-right">{bdt(s.total)}</td>
             <td><span className={'rounded px-1 ' + (badge[statusOf(s)] || '')}>{statusOf(s)}</span>{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
           {!list.length && <p className="p-3 text-slate-500">No sales found.</p>}
           <Pager page={page} pages={info.pages} total={info.total} onPage={setPage} /></div>
