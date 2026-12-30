@@ -1,8 +1,9 @@
+import { exportTables } from '../lib/csv';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { call, mayHaveSaved } from '../api/client';
 import { ask, downloadCsv } from '../lib/ui';
 import { bdt, parseBdt } from '../lib/money';
-import { Pager, SortTh, PAGE_SIZE, type Sort } from '../components/Paging';
+import { Pager, SortTh, sortLocal, PAGE_SIZE, type Sort } from '../components/Paging';
 
 const box = 'block w-full rounded-md border border-slate-300 px-3 py-2', btn = 'rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-60';
 const blank = { date: '', categoryId: '', amount: '', method: 'CASH', reference: '', description: '' };
@@ -52,7 +53,7 @@ export default function Expenses() {
   }
 
   return (
-    <div className="space-y-4"><h2 className="font-bold">Expenses</h2>
+    <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">Expenses</h2><button type="button" className="rounded-lg border border-emerald-700 bg-white px-4 py-2 font-semibold text-emerald-800" onClick={() => exportTables('expenses')}>⬇ Export this page</button></div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <form onSubmit={save} aria-label="Add expense" className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-3">
         <h3 className="col-span-full font-semibold">Add an expense</h3>
@@ -77,7 +78,7 @@ export default function Expenses() {
       {!data ? <p className="text-slate-500">Loading…</p> : <>
         <p className="rounded-xl border border-slate-200 bg-white p-4">Total <b className="block text-3xl tabular-nums">{bdt(data.total)}</b> Reversed expenses are not counted. <button type="button" className="underline" onClick={csv}>Download CSV</button></p>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Category" k="category" sort={sort} onSort={setSort} /><th>Description</th><SortTh label="Amount" k="amount" sort={sort} onSort={setSort} right /><th>Status</th><th></th></tr></thead>
-          <tbody>{data.rows.map((r: any) => <tr key={r.expenseId} className="border-b"><td>{r.date}</td><td>{r.category}</td>
+          <tbody>{sortLocal(data.rows, sort, { date: r => r.date, category: r => String(r.category).toLowerCase(), amount: r => r.amount }).map((r: any) => <tr key={r.expenseId} className="border-b"><td>{r.date}</td><td>{r.category}</td>
             <td>{r.description}{sel === r.expenseId && <div className="text-xs text-slate-500">{r.expenseId} · {r.method}{r.reference && ' · Ref ' + r.reference} · {r.journalId} · by {r.createdBy}</div>}</td>
             <td className="text-right">{bdt(r.amount)}</td><td>{r.status}</td>
             <td className="space-x-3 whitespace-nowrap"><button className="underline" onClick={() => setSel(sel === r.expenseId ? '' : r.expenseId)}>Details</button>{r.status === 'POSTED' && <button className="underline" onClick={() => reverse(r.txnId)}>Reverse</button>}</td></tr>)}</tbody></table>
