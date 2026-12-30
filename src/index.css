@@ -35,8 +35,7 @@ main th.text-right { text-align: right; }
 
 /* ═══ Comfort layer: larger text, higher contrast, bigger touch targets ═══ */
 @theme { --color-brand: #0B4F6C; --color-accent: #0B66A8; --color-accent-dark: #084C7E; }
-html { font-size: 106.25%; }
-html[data-text="large"] { font-size: 120%; }
+html { font-size: 93.75%; }
 body { background: #F3F5F8; color: #14212B; line-height: 1.55; }
 h2 { color: #14212B; font-size: 1.75rem; }
 h3 { font-size: 1.15rem; }
