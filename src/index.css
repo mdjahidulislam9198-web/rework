@@ -59,3 +59,16 @@ main tbody tr:hover { background: #EAF4FD; }
 h2.text-white, h3.text-white, .text-white h2, .text-white h3 { color: #fff; }
 /* Keep table headings on one line so rows line up */
 main thead th { white-space: nowrap; }
+
+/* ═══ Depth and colour: dark menu, tinted pages, one accent per area ═══ */
+:root { --page: #0B66A8; }
+:root:is([data-page="inventory"], [data-page="purchases"], [data-page="vendors"]) { --page: #0F766E; }
+:root:is([data-page="accounting"], [data-page="expenses"], [data-page="receivables"], [data-page="payables"]) { --page: #5B3FA8; }
+body { background: linear-gradient(180deg, #DDE7F3, #EDF1F6 22rem) fixed; }
+.sidebar { background: #0F2437; color: #E7EEF6; }
+.sidebar .text-slate-500 { color: #B8C7D9; }
+main h2:not(.text-white) { border-left: 0.4rem solid var(--page); padding-left: 0.75rem; }
+main .bg-white { box-shadow: 0 1px 2px rgb(15 36 55 / 0.08), 0 6px 18px rgb(15 36 55 / 0.07); }
+main section.bg-white, main form.bg-white { border-top: 3px solid var(--page); }
+main thead th { background: #17334D; color: #fff; }
+main thead th button { color: inherit; }
