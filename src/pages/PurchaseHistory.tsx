@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { call, mayHaveSaved } from '../api/client';
 import { ask } from '../lib/ui';
-import { Pager, SortTh, PAGE_SIZE, type Sort } from '../components/Paging';
+import { Pager, SortTh, sortLocal, PAGE_SIZE, type Sort } from '../components/Paging';
 import { bdt, parseQty, qtyFmt } from '../lib/money';
 
 const box = 'rounded-md border border-slate-300 px-3 py-2';
@@ -62,7 +62,7 @@ export default function PurchaseHistory() {
       <div className="flex flex-wrap gap-2"><input aria-label="Search bill or vendor" className={box} placeholder="Search bill or vendor" value={search} onChange={e => setSearch(e.target.value)} /><input aria-label="From" title="From" type="date" className={box} value={from} onChange={e => setFrom(e.target.value)} /><input aria-label="To" title="To" type="date" className={box} value={to} onChange={e => setTo(e.target.value)} /></div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><SortTh label="Bill" k="invoice" sort={sort} onSort={setSort} /><SortTh label="Date" k="date" sort={sort} onSort={setSort} /><SortTh label="Vendor" k="vendor" sort={sort} onSort={setSort} /><SortTh label="Total" k="total" sort={sort} onSort={setSort} right /><th>Status</th></tr></thead>
-          <tbody>{list.map(s => <tr key={s.purchaseId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.purchaseId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.vendorName}</td><td className="text-right">{bdt(s.total)}</td><td>{status(s)}{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
+          <tbody>{sortLocal(list, sort, { date: r => r.date, invoice: r => r.invoiceNo, vendor: r => String(r.vendorName).toLowerCase(), total: r => r.total, due: r => r.due }).map(s => <tr key={s.purchaseId} className="cursor-pointer border-b hover:bg-slate-100" onClick={() => open(s.purchaseId)}><td className="p-2">{s.invoiceNo}{s.docType === 'OPENING' && ' (opening)'}</td><td>{s.date}</td><td>{s.vendorName}</td><td className="text-right">{bdt(s.total)}</td><td>{status(s)}{s.returned > 0 && s.returned < s.total && <span className="ml-1 text-xs text-slate-500">part returned</span>}</td></tr>)}</tbody></table>
           {!list.length && <p className="p-3 text-slate-500">No purchases found.</p>}
           <Pager page={page} pages={info.pages} total={info.total} onPage={setPage} /></div>
         {d && <div className="space-y-2 rounded-md border border-slate-200 bg-white p-4"><h3 className="text-lg font-semibold">{d.purchase.invoiceNo}</h3><p className="text-sm text-slate-600">{d.purchase.date} · {d.purchase.vendor?.name} · pay by {d.purchase.dueDate}</p>
