@@ -1,3 +1,4 @@
+import { exportTables } from '../lib/csv';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { call } from '../api/client';
 import { bdt } from '../lib/money';
@@ -170,7 +171,7 @@ function SectionHeading({
       <p className="text-xs font-semibold text-sky-700">
         {eyebrow}
       </p>
-      <h2 className="mt-1 text-lg font-bold text-slate-900">{title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="mt-1 text-lg font-bold text-slate-900">{title}</h2><button type="button" className="rounded-lg border border-emerald-700 bg-white px-4 py-2 font-semibold text-emerald-800" onClick={() => exportTables('accounting')}>⬇ Export to Excel</button></div>
       <p className="mt-1 text-sm text-slate-500">{description}</p>
     </div>
   );
