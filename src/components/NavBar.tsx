@@ -30,118 +30,52 @@ const GROUPS: Group[] = [
     icon: 'M3 3h8v8H3zM13 3h8v5h-8zM13 12h8v9h-8zM3 15h8v6H3z',
     to: '/',
   },
-
   {
     label: 'Sales & Orders',
     icon: 'M3 4h2l2 12h11l2-8H6M9 20h.01M17 20h.01',
     items: [
-      {
-        to: '/sell',
-        label: 'Sell',
-        hint: 'Create a new sale',
-      },
-      {
-        to: '/sales',
-        label: 'Sales',
-        hint: 'Invoices and payments',
-      },
-      {
-        to: '/customers',
-        label: 'Customers',
-        hint: 'Contacts and balances',
-      },
+      { to: '/sell', label: 'Sell', hint: 'Create a new sale' },
+      { to: '/sales', label: 'Sales', hint: 'Invoices and payments' },
+      { to: '/customers', label: 'Customers', hint: 'Contacts and balances' },
     ],
   },
-
   {
     label: 'Procurement',
     icon: 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19h.01M17 19h.01',
     items: [
-      {
-        to: '/purchases',
-        label: 'Purchases',
-        hint: 'Stock bought from vendors',
-        admin: true,
-      },
-      {
-        to: '/vendors',
-        label: 'Vendors',
-        hint: 'Supplier list',
-        admin: true,
-      },
+      { to: '/purchases', label: 'Purchases', hint: 'Stock bought from vendors', admin: true },
+      { to: '/vendors', label: 'Vendors', hint: 'Supplier list', admin: true },
     ],
   },
-
   {
     label: 'Inventory',
     icon: 'M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8',
     to: '/inventory',
   },
-
   {
     label: 'Financial Management',
     icon: 'M3 7h18v12H3zM3 7l12-4v4M16 13h.01',
     items: [
-      {
-        to: '/receivables',
-        label: 'Receivables',
-        hint: 'Money customers owe you',
-        admin: true,
-      },
-      {
-        to: '/payables',
-        label: 'Payables',
-        hint: 'Money you owe vendors',
-        admin: true,
-      },
-      {
-        to: '/expenses',
-        label: 'Expenses',
-        hint: 'Rent, salaries and other costs',
-        admin: true,
-      },
-      {
-        to: '/accounting',
-        label: 'Accounting',
-        hint: 'Reports, journal and accounts',
-        admin: true,
-      },
+      { to: '/receivables', label: 'Receivables', hint: 'Money customers owe you', admin: true },
+      { to: '/payables', label: 'Payables', hint: 'Money you owe vendors', admin: true },
+      { to: '/expenses', label: 'Expenses', hint: 'Rent, salaries and other costs', admin: true },
+      { to: '/accounting', label: 'Accounting', hint: 'Reports, journal and accounts', admin: true },
     ],
   },
-
   {
     label: 'Administration',
     icon: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4',
     items: [
-      {
-        to: '/users',
-        label: 'Users',
-        hint: 'Staff accounts and roles',
-        admin: true,
-      },
-      {
-        to: '/settings',
-        label: 'Settings',
-        hint: 'Store configuration',
-        admin: true,
-      },
-      {
-        to: '/opening',
-        label: 'Opening balances',
-        hint: 'What you had on day one',
-        admin: true,
-      },
-      {
-        to: '/account',
-        label: 'Account',
-        hint: 'Your profile and password',
-      },
+      { to: '/users', label: 'Users', hint: 'Staff accounts and roles', admin: true },
+      { to: '/settings', label: 'Settings', hint: 'Store configuration', admin: true },
+      { to: '/opening', label: 'Opening balances', hint: 'What you had on day one', admin: true },
+      { to: '/account', label: 'Account', hint: 'Your profile and password' },
     ],
   },
 ];
 
 // ---------------------------------------------------------
-// NAVIGATION ICON
+// ICONS
 // ---------------------------------------------------------
 
 function Icon({ d }: { d: string }) {
@@ -161,6 +95,33 @@ function Icon({ d }: { d: string }) {
   );
 }
 
+function CollapseIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-[18px] w-[18px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {collapsed ? (
+        <>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M9 4v16M14 9l3 3-3 3" />
+        </>
+      ) : (
+        <>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M9 4v16M15 9l-3 3 3 3" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 // ---------------------------------------------------------
 // NAVIGATION LINK STYLE
 // ---------------------------------------------------------
@@ -175,7 +136,7 @@ const row = ({ isActive }: { isActive: boolean }) =>
   ].join(' ');
 
 // ---------------------------------------------------------
-// SIDEBAR COMPONENT
+// SIDEBAR
 // ---------------------------------------------------------
 
 export default function NavBar({
@@ -187,24 +148,18 @@ export default function NavBar({
 
   const [menu, setMenu] = useState(false);
   const [slim, setSlim] = useState(false);
-
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
-  // Update current page identifier.
   useEffect(() => {
     document.documentElement.dataset.page =
       pathname.split('/')[1] || 'home';
   }, [pathname]);
 
-  // Close mobile navigation after route changes.
   useEffect(() => {
     setMenu(false);
   }, [pathname]);
 
-  // Handle the global header navigation toggle.
-  //
-  // Desktop: collapse or expand sidebar.
-  // Mobile/tablet: open or close navigation.
+  // Mobile header button uses this event.
   useEffect(() => {
     const toggle = () => {
       if (window.matchMedia('(min-width: 64rem)').matches) {
@@ -221,15 +176,15 @@ export default function NavBar({
     };
   }, []);
 
-  // Keep navigation expanded when changing to mobile.
+  // Reset collapsed state when crossing responsive breakpoints.
   useEffect(() => {
     const media = window.matchMedia('(min-width: 64rem)');
 
     const handleChange = (event: MediaQueryListEvent) => {
+      setMenu(false);
+
       if (!event.matches) {
         setSlim(false);
-      } else {
-        setMenu(false);
       }
     };
 
@@ -240,9 +195,9 @@ export default function NavBar({
     };
   }, []);
 
-  // -------------------------------------------------------
-  // RENDER
-  // -------------------------------------------------------
+  const toggleDesktopSidebar = () => {
+    setSlim(current => !current);
+  };
 
   return (
     <aside
@@ -251,15 +206,52 @@ export default function NavBar({
         'border-r border-white/10',
         'bg-slate-950 text-white',
         'transition-[width] duration-200 ease-in-out',
-
-        // Desktop sidebar dimensions.
         'lg:sticky lg:top-[60px]',
         'lg:h-[calc(100vh-60px)]',
         'lg:self-start lg:overflow-y-auto',
-
         slim ? 'lg:w-[76px]' : 'lg:w-[256px]',
       ].join(' ')}
     >
+      {/* SIDEBAR CONTROL BAR */}
+
+      <div
+        className={[
+          'hidden h-[58px] items-center border-b',
+          'border-white/[0.08] px-3 lg:flex',
+          slim ? 'justify-center' : 'justify-between',
+        ].join(' ')}
+      >
+        {!slim && (
+          <span className="pl-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+            Workspace
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={toggleDesktopSidebar}
+          aria-label={
+            slim ? 'Expand sidebar' : 'Collapse sidebar'
+          }
+          title={
+            slim ? 'Expand sidebar' : 'Collapse sidebar'
+          }
+          className="
+            grid h-9 w-9 place-items-center rounded-lg
+            border border-white/10 text-slate-300
+            transition-all duration-150
+            hover:border-white/20 hover:bg-white/10
+            hover:text-white active:scale-95
+            focus-visible:outline focus-visible:outline-2
+            focus-visible:outline-offset-2 focus-visible:outline-teal-300
+          "
+        >
+          <CollapseIcon collapsed={slim} />
+        </button>
+      </div>
+
+      {/* NAVIGATION CONTENT */}
+
       <div
         id="primary-navigation"
         className={[
@@ -272,10 +264,6 @@ export default function NavBar({
           className="space-y-2"
         >
           {GROUPS.map(group => {
-            // -------------------------------------------------
-            // DIRECT NAVIGATION ITEM
-            // -------------------------------------------------
-
             if (group.to) {
               return (
                 <NavLink
@@ -300,10 +288,6 @@ export default function NavBar({
               );
             }
 
-            // -------------------------------------------------
-            // GROUP NAVIGATION ITEM
-            // -------------------------------------------------
-
             const items = group.items!.filter(
               item => admin || !item.admin
             );
@@ -316,8 +300,7 @@ export default function NavBar({
                 pathname.startsWith(item.to + '/')
             );
 
-            const shown =
-              open[group.label] ?? activeGroup;
+            const shown = open[group.label] ?? activeGroup;
 
             return (
               <div key={group.label}>
@@ -328,17 +311,17 @@ export default function NavBar({
                   onClick={() => {
                     if (slim) {
                       setSlim(false);
-                      setOpen({
-                        ...open,
+                      setOpen(current => ({
+                        ...current,
                         [group.label]: true,
-                      });
+                      }));
                       return;
                     }
 
-                    setOpen({
-                      ...open,
+                    setOpen(current => ({
+                      ...current,
                       [group.label]: !shown,
-                    });
+                    }));
                   }}
                   className={[
                     'flex min-h-11 w-full items-center gap-3',
@@ -347,6 +330,7 @@ export default function NavBar({
                     activeGroup
                       ? 'bg-white/10 text-white'
                       : 'text-slate-300 hover:bg-white/10 hover:text-white',
+                    slim ? 'lg:justify-center' : '',
                   ].join(' ')}
                 >
                   <Icon d={group.icon} />
@@ -371,8 +355,6 @@ export default function NavBar({
                     {shown ? '▾' : '▸'}
                   </span>
                 </button>
-
-                {/* GROUP CHILDREN */}
 
                 {shown && (
                   <div
