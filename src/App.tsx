@@ -199,10 +199,10 @@ function usePageQuality(pathname: string) {
 }
 
 // ---------------------------------------------------------
-// HEADER NAVIGATION ICON
+// MOBILE NAVIGATION ICON
 // ---------------------------------------------------------
 
-function MenuIcon() {
+function MobileMenuIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -237,67 +237,32 @@ function Layout() {
         Skip to content
       </a>
 
-      {/* APPLICATION HEADER */}
+      {/* GLOBAL APPLICATION HEADER */}
 
       <header className="sticky top-0 z-40">
         <div className="topbar bg-brand text-white">
           <div
             className="
               flex min-h-[60px] flex-wrap items-center
-              gap-x-3 gap-y-2 px-4 py-2
-              lg:flex-nowrap
+              gap-x-4 gap-y-2 px-4 py-2
+              lg:flex-nowrap lg:gap-x-6
             "
           >
-            {/* NAVIGATION CONTROL */}
-
-            <button
-              type="button"
-              aria-label="Toggle navigation"
-              aria-controls="primary-navigation"
-              title="Collapse or expand navigation"
-              onClick={() =>
-                window.dispatchEvent(new Event('unio-menu'))
-              }
-              className="
-                grid h-10 w-10 shrink-0 place-items-center
-                rounded-lg border border-white/10
-                text-white
-                transition-all duration-200
-                hover:border-white/20
-                hover:bg-white/10
-                active:scale-95
-                focus-visible:outline
-                focus-visible:outline-2
-                focus-visible:outline-offset-2
-                focus-visible:outline-white
-              "
-            >
-              <MenuIcon />
-            </button>
-
-            {/* SEPARATOR */}
-
-            <div
-              aria-hidden="true"
-              className="hidden h-8 w-px shrink-0 bg-white/20 sm:block"
-            />
-
-            {/* UNIO BRAND */}
+            {/* BRAND AREA — NO DESKTOP HAMBURGER */}
 
             <Link
               to="/"
               aria-label="UNIO home"
               className="
                 group flex shrink-0 items-center gap-2.5
-                rounded-lg py-1 pr-2
+                rounded-lg py-1
                 transition-opacity hover:opacity-90
               "
             >
               <span
                 className="
                   grid h-9 w-9 place-items-center
-                  rounded-lg bg-white p-0.5
-                  shadow-sm
+                  rounded-lg bg-white p-0.5 shadow-sm
                 "
               >
                 <img
@@ -317,15 +282,22 @@ function Layout() {
               </span>
             </Link>
 
+            {/* BRAND / SEARCH SEPARATOR */}
+
+            <div
+              aria-hidden="true"
+              className="hidden h-8 w-px shrink-0 bg-white/15 lg:block"
+            />
+
             {/* GLOBAL SEARCH */}
 
             <div
               className="
                 order-last w-full min-w-0
-                lg:order-none lg:ml-3 lg:w-auto lg:flex-1
+                lg:order-none lg:ml-1 lg:w-auto lg:flex-1
               "
             >
-              <div className="max-w-[620px]">
+              <div className="max-w-[680px]">
                 <TopTools />
               </div>
             </div>
@@ -338,6 +310,32 @@ function Layout() {
                 gap-2.5 text-sm sm:gap-3
               "
             >
+              {/* MOBILE MENU BUTTON ONLY */}
+
+              <button
+                type="button"
+                aria-label="Open navigation"
+                aria-controls="primary-navigation"
+                title="Open navigation"
+                onClick={() =>
+                  window.dispatchEvent(new Event('unio-menu'))
+                }
+                className="
+                  grid h-9 w-9 shrink-0 place-items-center
+                  rounded-lg border border-white/15
+                  text-white transition-colors
+                  hover:border-white/30 hover:bg-white/10
+                  active:scale-95
+                  focus-visible:outline
+                  focus-visible:outline-2
+                  focus-visible:outline-offset-2
+                  focus-visible:outline-white
+                  lg:hidden
+                "
+              >
+                <MobileMenuIcon />
+              </button>
+
               <Countdown />
 
               <span
@@ -348,7 +346,7 @@ function Layout() {
                   bg-white/15 text-xs font-semibold uppercase
                 "
               >
-                {user?.username?.[0]}
+                {user?.username?.[0] ?? '?'}
               </span>
 
               <span className="hidden text-sm font-medium text-white/90 sm:inline">
