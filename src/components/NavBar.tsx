@@ -39,7 +39,7 @@ const Icon = ({ d }: { d: string }) => (
 
 const row = ({ isActive }: { isActive: boolean }) =>
   'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 font-medium ' +
-  (isActive ? 'bg-accent text-white' : 'text-slate-800 hover:bg-sky-100');
+  (isActive ? 'bg-accent text-white' : 'hover:bg-white/10');
 
 function readSize() {
   try { return localStorage.getItem('unio-text') === 'large'; } catch { return false; }
@@ -49,6 +49,12 @@ export default function NavBar({ admin }: { admin: boolean }) {
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
   const [large, setLarge] = useState(readSize);
+  const [slim, setSlim] = useState(false);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    document.documentElement.dataset.page = pathname.split('/')[1] || 'home';
+  }, [pathname]);
 
   useEffect(() => setMenu(false), [pathname]);
 
@@ -58,7 +64,7 @@ export default function NavBar({ admin }: { admin: boolean }) {
   }, [large]);
 
   return (
-    <div className="border-b border-slate-200 bg-white lg:sticky lg:top-[3.75rem] lg:max-h-[calc(100vh-3.75rem)] lg:w-64 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
+    <div className={'sidebar border-b border-slate-200 bg-white lg:sticky lg:top-[3.75rem] lg:max-h-[calc(100vh-3.75rem)] lg:shrink-0 ' + (slim ? 'lg:w-20' : 'lg:w-64') + ' lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r'}>
       <button
         type="button"
         className="m-3 min-h-11 rounded-lg border border-slate-400 px-4 font-medium lg:hidden"
@@ -69,6 +75,10 @@ export default function NavBar({ admin }: { admin: boolean }) {
         {menu ? '✕ Close menu' : '☰ Menu'}
       </button>
 
+      <button type="button" aria-pressed={slim} onClick={() => setSlim(!slim)} title={slim ? 'Expand menu' : 'Minimise menu'} className="m-3 hidden min-h-11 rounded-lg border border-slate-500 px-4 lg:block">
+        {slim ? '»' : '« Minimise'}
+      </button>
+
       <div id="primary-navigation" className={(menu ? 'block' : 'hidden') + ' p-3 lg:block'}>
         <nav aria-label="Main" className="space-y-4">
           {GROUPS.map(g => {
@@ -76,7 +86,7 @@ export default function NavBar({ admin }: { admin: boolean }) {
               return (
                 <NavLink key={g.label} to={g.to} end={g.to === '/'} className={row}>
                   <Icon d={g.icon} />
-                  {g.label}
+                  <span className={slim ? 'lg:sr-only' : ''}>{g.label}</span>
                 </NavLink>
               );
             }
@@ -84,14 +94,17 @@ export default function NavBar({ admin }: { admin: boolean }) {
             const items = g.items!.filter(i => admin || !i.admin);
             if (!items.length) return null;
 
+            const shown = open[g.label] ?? items.some(i => pathname.startsWith(i.to));
+
             return (
               <div key={g.label}>
-                <p className="flex items-center gap-3 px-3 pb-1 text-sm font-semibold text-slate-500">
+                <button type="button" title={g.label} aria-expanded={shown && !slim} onClick={() => { setOpen({ ...open, [g.label]: slim || !shown }); setSlim(false); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 font-semibold">
                   <Icon d={g.icon} />
-                  {g.label}
-                </p>
-                {items.map(i => (
-                  <NavLink key={i.to} to={i.to} title={i.hint} className={row}>
+                  <span className={slim ? 'lg:sr-only' : 'flex-1 text-left'}>{g.label}</span>
+                  <span aria-hidden="true" className={slim ? 'lg:hidden' : ''}>{shown ? '▾' : '▸'}</span>
+                </button>
+                {shown && items.map(i => (
+                  <NavLink key={i.to} to={i.to} title={i.hint} className={p => row(p) + (slim ? ' lg:hidden' : '')}>
                     <span className="pl-8">{i.label}</span>
                   </NavLink>
                 ))}
@@ -104,7 +117,7 @@ export default function NavBar({ admin }: { admin: boolean }) {
           type="button"
           aria-pressed={large}
           onClick={() => setLarge(!large)}
-          className="mt-5 min-h-11 w-full rounded-lg border border-slate-400 px-3 font-medium hover:bg-sky-100"
+          className={'mt-5 min-h-11 w-full rounded-lg border border-slate-500 px-3 font-medium hover:bg-white/10' + (slim ? ' lg:hidden' : '')}
         >
           {large ? 'Normal text size' : 'Bigger text (A+)'}
         </button>
