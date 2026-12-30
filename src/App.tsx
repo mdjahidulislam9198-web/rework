@@ -212,6 +212,8 @@ function Layout() {
               </span>
             </Link>
 
+            <button type="button" aria-label="Show or hide menu" aria-controls="primary-navigation" onClick={() => window.dispatchEvent(new Event('unio-menu'))} className="order-first h-10 w-10 rounded-md text-xl text-white hover:bg-white/10">☰</button>
+
             <div className="order-last w-full md:order-none md:w-auto md:flex-1">
               <TopTools />
             </div>
