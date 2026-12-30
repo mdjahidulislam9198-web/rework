@@ -2,1209 +2,177 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { call } from '../api/client';
 import { useAuth } from '../auth';
-import { bdt, qtyFmt } from '../lib/money';
+import { bdt } from '../lib/money';
 
-type Sale = {
-  saleId: string;
-  invoiceNo: string;
-  date: string;
-  customerName?: string;
-  total: number;
-  returned?: number;
-  paid?: number;
-  due?: number;
-  payStatus?: string;
-};
+const iso = (d: Date) => d.toLocaleDateString('en-CA');
+const shift = (day: string, n: number) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const label = (day: string) => new Date(day.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
-type Product = {
-  productId: string;
-  sku: string;
-  name: string;
-  unit: string;
-  qty: number;
-  minStock: number;
-  low: boolean;
-};
-
-type DashboardData = {
-  todaySales: number | null;
-  todayCount: number | null;
-  recentSales: Sale[] | null;
-  products: Product[] | null;
-  receivables: number | null;
-  payables: number | null;
-  netProfit: number | null;
-  inventoryValue: number | null;
-  inventoryMatches: boolean | null;
-  errors: string[];
-};
-
-type SalesAnalyticsData = {
-  from?: string;
-  to?: string;
-  totalSales?: number;
-  grossSales?: number;
-  totalReturns?: number;
-  invoiceCount?: number;
-  averageSale?: number;
-  trend?: Array<{
-    date: string;
-    sales?: number;
-    totalSales?: number;
-    amount?: number;
-  }>;
-  topProducts?: Array<{
-    productId?: string;
-    name?: string;
-    productName?: string;
-    qty?: number;
-    netQty?: number;
-    quantity?: number;
-    revenue?: number;
-    netSales?: number;
-  }>;
-};
-
-type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly';
-
-const EMPTY: DashboardData = {
-  todaySales: null,
-  todayCount: null,
-  recentSales: null,
-  products: null,
-  receivables: null,
-  payables: null,
-  netProfit: null,
-  inventoryValue: null,
-  inventoryMatches: null,
-  errors: [],
-};
-
-const card =
-  'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
-
-const linkButton =
-  'inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50';
-
-function dhakaToday() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Dhaka',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-
-  const get = (type: string) =>
-    parts.find(part => part.type === type)?.value || '';
-
-  return `${get('year')}-${get('month')}-${get('day')}`;
-}
-
-function netSale(sale: Sale) {
-  return Math.max(
-    0,
-    Number(sale.total || 0) - Number(sale.returned || 0)
-  );
-}
-
-function dateValue(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
-}
-
-function shiftDate(value: string, days: number) {
-  const date = new Date(`${value}T12:00:00`);
-  date.setDate(date.getDate() + days);
-  return dateValue(date);
-}
-
-function Metric({
-  label,
-  value,
-  detail,
-  href,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  href?: string;
-}) {
-  const content = (
-    <>
-      <p className="text-sm font-medium text-slate-500">{label}</p>
-
-      <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900">
-        {value}
-      </p>
-
-      <p className="mt-1 text-xs text-slate-500">{detail}</p>
-    </>
-  );
-
-  if (href) {
-    return (
-      <Link
-        to={href}
-        className={`${card} block transition hover:border-sky-300 hover:shadow-md`}
-      >
-        {content}
-      </Link>
-    );
+async function allRows(action: string, from: string, to: string): Promise<any[]> {
+  const out: any[] = [];
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    const r: any = await call(action, { from, to, page, size: 500, limit: 500 });
+    if (Array.isArray(r)) return r;
+    out.push(...r.rows); pages = r.pages || 1;
   }
-
-  return <div className={card}>{content}</div>;
+  return out;
 }
 
-function SectionTitle({
-  title,
-  href,
-  linkText = 'View all',
-}: {
-  title: string;
-  href: string;
-  linkText?: string;
-}) {
+function Card({ title, value, note, color }: { title: string; value: string | number; note?: string; color: string }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <h3 className="font-semibold text-slate-900">{title}</h3>
-
-      <Link
-        to={href}
-        className="text-sm font-medium text-sky-700 hover:text-sky-900"
-      >
-        {linkText} →
-      </Link>
+    <div className={'rounded-lg bg-gradient-to-br p-4 text-white shadow ' + color}>
+      <p className="text-sm">{title}</p>
+      <p className="mt-1 text-2xl font-bold tabular-nums">{value}</p>
+      {note && <p className="mt-1 text-xs">{note}</p>}
     </div>
   );
 }
 
-/* =========================================================
-   SALES ANALYTICS
-   Admin-only dashboard analytics component
-========================================================= */
-
-function SalesAnalytics() {
-  const today = dhakaToday();
-
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
-  const [period, setPeriod] = useState<AnalyticsPeriod>('daily');
-  const [data, setData] = useState<SalesAnalyticsData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [topLimit, setTopLimit] = useState(5);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadAnalytics() {
-      setLoading(true);
-      setError('');
-
-      try {
-        const result = await call<SalesAnalyticsData>(
-          'salesDashboardAnalytics',
-          { from, to }
-        );
-
-        if (!cancelled) {
-          setData(result);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          setData(null);
-          setError(
-            err?.message || 'Could not load sales analytics.'
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    if (from && to && from <= to && to <= today) {
-      loadAnalytics();
-    } else {
-      setLoading(false);
-      setData(null);
-      setError('Please select a valid date range.');
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [from, to, today]);
-
-  function applyPreset(preset: string) {
-    const current = today;
-    const date = new Date(`${current}T12:00:00`);
-
-    if (preset === 'today') {
-      setFrom(current);
-      setTo(current);
-      return;
-    }
-
-    if (preset === 'yesterday') {
-      const yesterday = shiftDate(current, -1);
-      setFrom(yesterday);
-      setTo(yesterday);
-      return;
-    }
-
-    if (preset === 'week') {
-      const day = date.getDay();
-      const mondayOffset = day === 0 ? -6 : 1 - day;
-
-      setFrom(shiftDate(current, mondayOffset));
-      setTo(current);
-      return;
-    }
-
-    if (preset === 'lastWeek') {
-      const day = date.getDay();
-      const mondayOffset = day === 0 ? -6 : 1 - day;
-      const thisMonday = shiftDate(current, mondayOffset);
-
-      setFrom(shiftDate(thisMonday, -7));
-      setTo(shiftDate(thisMonday, -1));
-      return;
-    }
-
-    if (preset === 'month') {
-      setFrom(`${current.slice(0, 7)}-01`);
-      setTo(current);
-      return;
-    }
-
-    if (preset === 'lastMonth') {
-      const first = new Date(
-        date.getFullYear(),
-        date.getMonth() - 1,
-        1
-      );
-
-      const last = new Date(
-        date.getFullYear(),
-        date.getMonth(),
-        0
-      );
-
-      setFrom(dateValue(first));
-      setTo(dateValue(last));
-      return;
-    }
-
-    if (preset === '30days') {
-      setFrom(shiftDate(current, -29));
-      setTo(current);
-    }
-  }
-
-  const dailyRows = (data?.trend || []).map(item => ({
-    date: item.date,
-    amount: Number(
-      item.sales ?? item.totalSales ?? item.amount ?? 0
-    ),
-  }));
-
-  function bucketLabel(date: string, mode: AnalyticsPeriod) {
-    if (mode === 'daily') {
-      return dayName(date);
-    }
-
-    const parsed = new Date(`${date}T12:00:00`);
-
-    if (mode === 'monthly') {
-      return parsed.toLocaleDateString('en', {
-        month: 'short',
-        year: '2-digit',
-      });
-    }
-
-    const day = parsed.getDay();
-    const mondayOffset = day === 0 ? -6 : 1 - day;
-
-    parsed.setDate(parsed.getDate() + mondayOffset);
-
-    return `Week of ${dayName(dateValue(parsed))}`;
-  }
-
-  const chartRows = (() => {
-    const grouped = new Map<string, number>();
-
-    dailyRows.forEach(item => {
-      const label = bucketLabel(item.date, period);
-
-      grouped.set(
-        label,
-        (grouped.get(label) || 0) + item.amount
-      );
-    });
-
-    return Array.from(grouped.entries()).map(
-      ([label, amount]) => ({
-        label,
-        amount,
-      })
-    );
-  })();
-
-  const maxAmount = Math.max(
-    1,
-    ...chartRows.map(item => item.amount)
-  );
-
-  const products = (data?.topProducts || [])
-    .map((product, index) => ({
-      id:
-        product.productId ||
-        `${product.name || product.productName}-${index}`,
-
-      name:
-        product.name ||
-        product.productName ||
-        'Unnamed product',
-
-      qty: Number(
-        product.netQty ??
-        product.qty ??
-        product.quantity ??
-        0
-      ),
-
-      revenue: Number(
-        product.revenue ??
-        product.netSales ??
-        0
-      ),
-    }))
-    .filter(product => product.qty > 0)
-    .sort((a, b) => b.qty - a.qty)
-    .slice(0, topLimit);
-
-  const analyticsCard =
-    'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
-
-  return (
-    <section className="space-y-4">
-
-      {/* Analytics heading */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="mt-1 text-xl font-bold text-slate-900">
-            Sales analytics
-          </h3>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Understand your sales performance and best-selling products.
-          </p>
-        </div>
-
-        {loading && (
-          <span className="text-xs text-slate-400">
-            Updating analytics…
-          </span>
-        )}
-      </div>
-
-      {/* Date filters */}
-      <div className={analyticsCard}>
-        <div className="flex flex-wrap gap-2">
-          {[
-            ['today', 'Today'],
-            ['yesterday', 'Yesterday'],
-            ['week', 'This week'],
-            ['lastWeek', 'Last week'],
-            ['month', 'This month'],
-            ['lastMonth', 'Last month'],
-            ['30days', 'Last 30 days'],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => applyPreset(value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <label className="text-sm text-slate-600">
-            From date
-
-            <input
-              type="date"
-              value={from}
-              max={to}
-              onChange={event => setFrom(event.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-          </label>
-
-          <label className="text-sm text-slate-600">
-            To date
-
-            <input
-              type="date"
-              value={to}
-              min={from}
-              max={today}
-              onChange={event => setTo(event.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-          </label>
-        </div>
-
-        <p className="mt-3 text-xs text-slate-400">
-          Showing results from {from} to {to}
-        </p>
-      </div>
-
-      {/* Error message */}
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
-        >
-          {error}
-        </div>
-      )}
-
-      {/* Analytics summary cards */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          {
-            label: 'Net sales',
-            value: data
-              ? bdt(Number(data.totalSales || 0))
-              : '—',
-            detail: 'After sales returns',
-          },
-          {
-            label: 'Invoices',
-            value: data
-              ? Number(data.invoiceCount || 0).toLocaleString()
-              : '—',
-            detail: 'Sales transactions',
-          },
-          {
-            label: 'Average sale',
-            value: data
-              ? bdt(Number(data.averageSale || 0))
-              : '—',
-            detail: 'Average per invoice',
-          },
-          {
-            label: 'Sales returns',
-            value: data
-              ? bdt(Number(data.totalReturns || 0))
-              : '—',
-            detail: 'Returns in selected period',
-          },
-        ].map(metric => (
-          <div key={metric.label} className={analyticsCard}>
-            <p className="text-sm font-medium text-slate-500">
-              {metric.label}
-            </p>
-
-            <p className="mt-2 text-xl font-bold tracking-tight text-slate-900">
-              {loading && !data ? '…' : metric.value}
-            </p>
-
-            <p className="mt-1 text-xs text-slate-400">
-              {metric.detail}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {/* Sales trend chart */}
-      <div className={analyticsCard}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h4 className="font-semibold text-slate-900">
-              Sales trend
-            </h4>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Sales movement across your selected date range.
-            </p>
-          </div>
-
-          <div className="flex rounded-lg bg-slate-100 p-1">
-            {(
-              ['daily', 'weekly', 'monthly'] as AnalyticsPeriod[]
-            ).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setPeriod(mode)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize ${
-                  period === mode
-                    ? 'bg-white text-sky-700 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {chartRows.length > 0 ? (
-          <div className="mt-6 flex h-52 items-end gap-2 overflow-x-auto pb-2">
-            {chartRows.slice(-30).map((item, index) => (
-              <div
-                key={`${item.label}-${index}`}
-                className="flex h-full min-w-8 flex-1 flex-col items-center justify-end gap-2"
-                title={`${item.label}: ${bdt(item.amount)}`}
-              >
-                <div className="flex h-full w-full items-end">
-                  <div
-                    className="w-full rounded-t-md bg-sky-500 transition-all hover:bg-sky-600"
-                    style={{
-                      height: `${Math.max(
-                        item.amount > 0 ? 4 : 0,
-                        (item.amount / maxAmount) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-
-                <span className="max-w-full truncate text-[10px] text-slate-500">
-                  {item.label}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="py-12 text-center text-sm text-slate-500">
-            {loading
-              ? 'Loading sales trend…'
-              : 'No sales data for this date range.'}
-          </p>
-        )}
-
-        {chartRows.length > 30 && (
-          <p className="mt-2 text-xs text-slate-400">
-            Showing the latest 30 chart periods.
-          </p>
-        )}
-      </div>
-
-      {/* Top-selling products */}
-      <div className={analyticsCard}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h4 className="font-semibold text-slate-900">
-              Top-selling products
-            </h4>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Ranked by net quantity sold after returns.
-            </p>
-          </div>
-
-          <div className="flex rounded-lg bg-slate-100 p-1">
-            {[5, 10].map(limit => (
-              <button
-                key={limit}
-                type="button"
-                onClick={() => setTopLimit(limit)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                  topLimit === limit
-                    ? 'bg-white text-sky-700 shadow-sm'
-                    : 'text-slate-500'
-                }`}
-              >
-                Top {limit}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {products.length > 0 ? (
-          <div className="mt-4 space-y-4">
-            {products.map((product, index) => (
-              <div key={product.id}>
-                <div className="mb-1 flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
-                      {index + 1}
-                    </span>
-
-                    <span className="truncate text-sm font-medium text-slate-800">
-                      {product.name}
-                    </span>
-                  </div>
-
-                  <div className="shrink-0 text-right">
-                    <p className="text-sm font-semibold text-slate-900">
-                      {qtyFmt(product.qty)}
-                    </p>
-
-                    <p className="text-xs text-slate-400">
-                      {bdt(product.revenue)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-sky-500"
-                    style={{
-                      width: `${Math.max(
-                        3,
-                        (product.qty / products[0].qty) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="py-10 text-center text-sm text-slate-500">
-            {loading
-              ? 'Loading top products…'
-              : 'No product sales found for this period.'}
-          </p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-
-/* =========================================================
-   MAIN DASHBOARD
-========================================================= */
-
-const dayName = (d: string) =>
-  new Date(`${String(d).slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const panel = 'rounded-lg border border-slate-200 bg-white p-4';
 
 export default function Dashboard() {
   const { user } = useAuth();
   const admin = user?.role === 'ADMIN';
-
-  const [data, setData] = useState<DashboardData>(EMPTY);
-  const [loading, setLoading] = useState(true);
-  const [reload, setReload] = useState(0);
-
-  const today = dhakaToday();
-  const monthStart = `${today.slice(0, 7)}-01`;
+  const today = iso(new Date());
+  const [range, setRange] = useState({ from: today, to: today });
+  const [tick, setTick] = useState(0);
+  const [data, setData] = useState<any>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const { from, to } = range;
 
   useEffect(() => {
-    let cancelled = false;
+    let stale = false;
+    setData(null); setErrors([]);
+    const failed: string[] = [];
+    const safe = <T,>(name: string, p: Promise<T>) => p.catch((e: any) => { failed.push(`${name}: ${e.message}`); return null; });
+    // A single day is charted with the six days before it, so there is a trend to see.
+    const chartFrom = from === to ? shift(to, -6) : from;
+    Promise.all([
+      safe('Sales', allRows('listSales', chartFrom, to)),
+      safe('Products', call<any[]>('listProducts')),
+      admin ? safe('Purchases', allRows('listPurchases', chartFrom, to)) : null,
+      admin ? safe('Profit', call<any>('profitLoss', { from, to })) : null,
+      admin ? safe('Returns', call<any>('salesDashboardAnalytics', { from, to })) : null,
+      admin ? safe('Receivables', call<any>('receivablesAging', { asOf: to })) : null,
+      admin ? safe('Payables', call<any>('payablesAging', { asOf: to })) : null,
+      admin ? safe('Stock value', call<any>('inventoryValuation', { asOf: to })) : null,
+    ]).then(([sales, products, purchases, profit, analytics, receivable, payable, stock]) => {
+      if (stale) return;
+      setData({ sales, products, purchases, profit, analytics, receivable, payable, stock, chartFrom });
+      setErrors(failed);
+    });
+    return () => { stale = true; };
+  }, [from, to, admin, tick]);
 
-    async function loadDashboard() {
-      setLoading(true);
+  const inRange = (r: any) => String(r.date).slice(0, 10) >= from;
+  const sum = (rows: any[] | null | undefined) => rows?.filter(inRange).reduce((t, r) => t + Number(r.total || 0), 0);
+  const money = (v: any) => (v === undefined || v === null ? '—' : bdt(Number(v)));
 
-      // These actions are available to both Admin and Staff.
-      const requests: Promise<any>[] = [
-        call<any[]>('listSales', {
-          from: today,
-          to: today,
-          limit: 500,
-        }),
+  // Chart buckets: by day, or by month for long ranges.
+  const buckets = new Map<string, { sales: number; purchases: number }>();
+  if (data) {
+    const days: string[] = [];
+    for (let d = data.chartFrom; d <= to && days.length < 800; d = shift(d, 1)) days.push(d);
+    const byMonth = days.length > 31;
+    const key = (d: string) => (byMonth ? d.slice(0, 7) : d.slice(0, 10));
+    days.forEach(d => buckets.set(key(d), { sales: 0, purchases: 0 }));
+    for (const kind of ['sales', 'purchases'] as const)
+      (data[kind] || []).forEach((r: any) => { const b = buckets.get(key(String(r.date))); if (b) b[kind] += Number(r.total || 0); });
+  }
+  const max = Math.max(1, ...[...buckets.values()].flatMap(b => [b.sales, b.purchases]));
+  const low = (data?.products || []).filter((p: any) => p.low);
+  const top = (data?.analytics?.topProducts || []).slice(0, 5);
 
-        call<Sale[]>('listSales', {
-          limit: 8,
-        }),
-
-        call<Product[]>('listProducts'),
-      ];
-
-      // Financial and valuation information is Admin-only.
-      if (admin) {
-        requests.push(
-          call<any>('receivablesAging', { asOf: today }),
-
-          call<any>('payablesAging', { asOf: today }),
-
-          call<any>('profitLoss', {
-            from: monthStart,
-            to: today,
-          }),
-
-          call<any>('inventoryValuation', {
-            asOf: today,
-          }),
-
-          // Same source as the analytics panel, so both "net sales" figures agree.
-          call<SalesAnalyticsData>('salesDashboardAnalytics', {
-            from: today,
-            to: today,
-          })
-        );
-      }
-
-      // One failed widget should not prevent other widgets from loading.
-      const results = await Promise.all(
-        requests.map(promise =>
-          promise
-            .then(value => ({ value }))
-            .catch(error => ({ error }))
-        )
-      );
-
-      if (cancelled) return;
-
-      const errors: string[] = [];
-
-      function read(index: number, label: string): any {
-        const result = results[index];
-
-        if (!result || 'error' in result) {
-          const error =
-            result && 'error' in result
-              ? result.error
-              : null;
-
-          errors.push(
-            `${label}: ${error?.message || 'Could not load data.'}`
-          );
-
-          return null;
-        }
-
-        return result.value;
-      }
-
-      const todayRows = read(0, 'Today sales');
-      const recentRows = read(1, 'Recent sales');
-      const products = read(2, 'Inventory');
-
-      let receivables: number | null = null;
-      let payables: number | null = null;
-      let netProfit: number | null = null;
-      let inventoryValue: number | null = null;
-      let inventoryMatches: boolean | null = null;
-
-      if (admin) {
-        const receivableData = read(3, 'Receivables');
-        const payableData = read(4, 'Payables');
-        const profitData = read(5, 'Profit and loss');
-        const valuationData = read(6, 'Inventory valuation');
-
-        if (receivableData) {
-          receivables = Number(receivableData.total || 0);
-        }
-
-        if (payableData) {
-          payables = Number(payableData.total || 0);
-        }
-
-        if (profitData) {
-          netProfit = Number(profitData.netProfit || 0);
-        }
-
-        if (valuationData) {
-          inventoryValue = Number(
-            valuationData.totalValue || 0
-          );
-
-          inventoryMatches = Boolean(
-            valuationData.matches
-          );
-        }
-      }
-
-      // Opening dues brought forward are not sales.
-      const validTodayRows = Array.isArray(todayRows)
-        ? (todayRows as (Sale & { docType?: string })[]).filter(sale => sale.docType !== 'OPENING')
-        : null;
-
-      const todayAnalytics: SalesAnalyticsData | null = admin
-        ? read(7, 'Today net sales')
-        : null;
-
-      setData({
-        todaySales: admin
-          ? todayAnalytics ? Number(todayAnalytics.totalSales || 0) : null
-          : validTodayRows
-            ? validTodayRows.reduce((sum, sale) => sum + netSale(sale), 0)
-            : null,
-
-        todayCount: admin
-          ? todayAnalytics ? Number(todayAnalytics.invoiceCount || 0) : null
-          : validTodayRows
-            ? validTodayRows.length
-            : null,
-
-        recentSales: Array.isArray(recentRows)
-          ? recentRows as Sale[]
-          : null,
-
-        products: Array.isArray(products)
-          ? products as Product[]
-          : null,
-
-        receivables,
-        payables,
-        netProfit,
-        inventoryValue,
-        inventoryMatches,
-        errors,
-      });
-
-      setLoading(false);
-    }
-
-    loadDashboard();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [admin, today, monthStart, reload]);
-
-  const lowStock = (data.products || [])
-    .filter(product => product.low)
-    .sort((a, b) => a.qty - b.qty);
-
-  const metrics = [
-    {
-      label: 'Net sales today',
-      value:
-        data.todaySales === null
-          ? '—'
-          : bdt(data.todaySales),
-
-      detail:
-        data.todayCount === null
-          ? 'Sales data unavailable'
-          : `${data.todayCount} invoice(s) today`,
-
-      href: '/sales',
-    },
-
-    {
-      label: 'Products',
-      value:
-        data.products === null
-          ? '—'
-          : data.products.length.toLocaleString(),
-
-      detail: 'Active inventory items',
-      href: '/inventory',
-    },
-
-    {
-      label: 'Low stock items',
-      value:
-        data.products === null
-          ? '—'
-          : lowStock.length.toLocaleString(),
-
-      detail: 'Products at or below minimum stock',
-      href: '/inventory',
-    },
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const presets: [string, string, string][] = [
+    ['Today', today, today],
+    ['Yesterday', shift(today, -1), shift(today, -1)],
+    ['7 days', shift(today, -6), today],
+    ['This month', today.slice(0, 8) + '01', today],
   ];
 
-  if (admin) {
-    metrics.push(
-      {
-        label: 'Customer receivables',
-        value:
-          data.receivables === null
-            ? '—'
-            : bdt(data.receivables),
-
-        detail: 'Outstanding customer balances',
-        href: '/receivables',
-      },
-
-      {
-        label: 'Vendor payables',
-        value:
-          data.payables === null
-            ? '—'
-            : bdt(data.payables),
-
-        detail: 'Outstanding vendor balances',
-        href: '/payables',
-      },
-
-      {
-        label: 'Net profit this month',
-        value:
-          data.netProfit === null
-            ? '—'
-            : bdt(data.netProfit),
-
-        detail: `From ${monthStart} to ${today}`,
-        href: '/accounting',
-      },
-
-      {
-        label: 'Inventory value',
-        value:
-          data.inventoryValue === null
-            ? '—'
-            : bdt(data.inventoryValue),
-
-        detail:
-          data.inventoryMatches === null
-            ? 'Valuation unavailable'
-            : data.inventoryMatches
-              ? 'Stock and ledger are matched'
-              : 'Stock and ledger need review',
-
-        href: '/inventory',
-      }
-    );
-  }
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      <header>
+        <h2 className="font-bold">{greeting}, {user?.fullName || user?.username}</h2>
+        <p className="text-slate-600">Here is your business overview for {from === to ? label(from) : `${label(from)} to ${label(to)}`}.</p>
+      </header>
 
-      {/* Page heading */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Welcome, {user?.fullName || user?.username || 'User'}
-          </h2>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Here's what's happening in your business today.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="hidden text-sm text-slate-500 sm:inline">
-            {today}
-          </span>
-
-          <button
-            type="button"
-            className={linkButton}
-            onClick={() => setReload(value => value + 1)}
-            disabled={loading}
-          >
-            {loading ? 'Refreshing…' : '↻ Refresh'}
-          </button>
-        </div>
-      </div>
-
-      {/* Quick actions: the everyday tasks, first and large */}
-      <details open>
-        <summary className="mb-3 cursor-pointer font-semibold">Quick actions (show / hide)</summary>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[
-          ['/sell', '🛒', 'New sale'],
-          ['/sales', '🧾', 'Sales history'],
-          ['/inventory', '📦', 'Inventory'],
-          ['/customers', '👥', 'Customers'],
-        ].map(([to, icon, label]) => (
-          <Link
-            key={to}
-            to={to}
-            className={
-              'flex min-h-24 flex-col items-center justify-center gap-1 rounded-xl border-2 p-3 text-center text-lg font-semibold ' +
-              (to === '/sell'
-                ? 'border-accent bg-accent text-white hover:bg-accent-dark'
-                : 'border-slate-300 bg-white text-slate-900 hover:border-accent')
-            }
-          >
-            <span aria-hidden="true" className="text-3xl">{icon}</span>
-            {label}
-          </Link>
+      <section aria-label="Date filter" className={panel + ' flex flex-wrap items-end gap-2'}>
+        {presets.map(([name, f, t]) => (
+          <button key={name} type="button" aria-pressed={from === f && to === t} onClick={() => setRange({ from: f, to: t })}
+            className={'rounded-md border px-3 font-medium ' + (from === f && to === t ? 'border-accent bg-accent text-white' : 'border-slate-300')}>{name}</button>
         ))}
-      </div>
-      </details>
-
-      {/* Partial loading errors */}
-      {data.errors.length > 0 && (
-        <div
-          role="status"
-          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
-        >
-          Some dashboard information could not be loaded.
-          Other available information is still displayed.
-
-          <ul className="mt-2 list-inside list-disc">
-            {data.errors.map((error, index) => (
-              <li key={index}>{error}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Summary cards */}
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-semibold text-slate-900">
-            Business summary
-          </h3>
-
-          {loading && (
-            <span className="text-xs text-slate-400">
-              Updating…
-            </span>
-          )}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {metrics.map(metric => (
-            <Metric
-              key={metric.label}
-              label={metric.label}
-              value={metric.value}
-              detail={metric.detail}
-              href={metric.href}
-            />
-          ))}
-        </div>
+        <label className="ml-auto text-sm">From<input type="date" className="ml-1 rounded-md border px-2" value={from} max={to} onChange={e => e.target.value && setRange({ from: e.target.value, to })} /></label>
+        <label className="text-sm">To<input type="date" className="ml-1 rounded-md border px-2" value={to} min={from} max={today} onChange={e => e.target.value && setRange({ from, to: e.target.value })} /></label>
+        <button type="button" className="rounded-md border border-slate-300 px-3" onClick={() => setTick(tick + 1)}>↻ Refresh</button>
+        <Link to="/sell" className="rounded-md bg-emerald-700 px-4 py-2 font-semibold text-white">+ New sale</Link>
       </section>
 
-      {/* Recent sales and stock alerts */}
-      <section className="grid gap-4 lg:grid-cols-2">
+      {errors.length > 0 && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-red-800">{errors.join(' · ')}</div>}
+      {data?.stock?.matches === false && <div role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-amber-900">Stock value does not match the accounts. Check Accounting before relying on these figures.</div>}
+      {!data && <p role="status">Loading…</p>}
 
-        {/* Recent sales */}
-        <div className={`${card} min-w-0`}>
-          <SectionTitle
-            title="Recent sales"
-            href="/sales"
-          />
+      {data && <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Card title="Sales" value={money(sum(data.sales))} note={`${data.sales?.filter(inRange).length ?? 0} invoice(s)`} color="from-blue-700 to-blue-900" />
+          {admin && <>
+            <Card title="Purchases" value={money(sum(data.purchases))} note={`${data.purchases?.filter(inRange).length ?? 0} bill(s)`} color="from-teal-700 to-teal-900" />
+            <Card title="Net profit" value={money(data.profit?.netProfit)} note={`Gross profit ${money(data.profit?.grossProfit)}`} color={data.profit?.netProfit < 0 ? 'from-red-700 to-red-900' : 'from-emerald-700 to-emerald-900'} />
+            <Card title="Expenses" value={money(data.profit?.totalExpenses)} note={`Returns ${money(data.analytics?.totalReturns)}`} color="from-orange-700 to-orange-900" />
+            <Card title="Customer receivables" value={money(data.receivable?.total)} note={`As of ${label(to)}`} color="from-violet-700 to-violet-900" />
+            <Card title="Vendor payables" value={money(data.payable?.total)} note={`As of ${label(to)}`} color="from-rose-700 to-rose-900" />
+            <Card title="Inventory value" value={money(data.stock?.total ?? data.stock?.totalValue)} note={`As of ${label(to)}`} color="from-cyan-700 to-cyan-900" />
+          </>}
+          <Card title="Low stock items" value={data.products ? low.length : '—'} note={`${data.products?.length ?? 0} products`} color="from-slate-700 to-slate-900" />
+        </div>
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500">
-                  <th className="pb-2 pr-3">Invoice</th>
-                  <th className="pb-2 pr-3">Customer</th>
-                  <th className="pb-2 text-right">Total</th>
-                </tr>
-              </thead>
+        <div className="grid gap-4 xl:grid-cols-3">
+          <section className={panel + ' xl:col-span-2'}>
+            <h3 className="font-semibold">{admin ? 'Sales and purchases trend' : 'Sales trend'}</h3>
+            <p className="text-sm text-slate-600"><span className="text-blue-700">■</span> Sales{admin && <> <span className="ml-3 text-teal-600">■</span> Purchases</>}{from === to && ' · last 7 days'}</p>
+            <div className="mt-3 flex h-56 items-stretch gap-1 overflow-x-auto">
+              {[...buckets].map(([k, b]) => (
+                <div key={k} className="flex min-w-10 flex-1 flex-col" title={`${k}: sales ${bdt(b.sales)}${admin ? `, purchases ${bdt(b.purchases)}` : ''}`}>
+                  <div className="flex flex-1 items-end justify-center gap-0.5 border-b border-slate-300">
+                    <div className="w-1/3 rounded-t bg-blue-700" style={{ height: `${(b.sales / max) * 100}%` }} />
+                    {admin && <div className="w-1/3 rounded-t bg-teal-500" style={{ height: `${(b.purchases / max) * 100}%` }} />}
+                  </div>
+                  <p className="pt-1 text-center text-xs">{k.length === 7 ? k : label(k)}</p>
+                </div>
+              ))}
+            </div>
+          </section>
 
+          <section className={panel}>
+            <h3 className="font-semibold">{admin ? 'Top products' : 'Low stock'}</h3>
+            <ul className="mt-2 divide-y divide-slate-100">
+              {(admin ? top : low.slice(0, 5)).map((p: any, i: number) => (
+                <li key={i} className="flex justify-between gap-3 py-2">
+                  <span>{p.name || p.productName}</span>
+                  <b className="tabular-nums">{admin ? money(p.revenue) : Number(p.qty || 0) / 1000}</b>
+                </li>
+              ))}
+            </ul>
+            {!(admin ? top : low).length && <p className="text-slate-600">Nothing to show.</p>}
+          </section>
+        </div>
+
+        <section className={panel}>
+          <div className="flex justify-between"><h3 className="font-semibold">Sales in this period</h3><Link to="/sales" className="underline">View all</Link></div>
+          <div className="overflow-x-auto">
+            <table className="mt-2 w-full text-left text-sm">
+              <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th className="text-right">Total</th></tr></thead>
               <tbody>
-                {(data.recentSales || []).map(sale => (
-                  <tr
-                    key={sale.saleId}
-                    className="border-b border-slate-100 last:border-0"
-                  >
-                    <td className="py-3 pr-3 font-medium text-slate-800">
-                      {sale.invoiceNo}
-
-                      <p className="text-xs font-normal text-slate-400">
-                        {dayName(sale.date)}
-                      </p>
-                    </td>
-
-                    <td className="py-3 pr-3 text-slate-600">
-                      {sale.customerName || 'Walk-in'}
-                    </td>
-
-                    <td className="py-3 text-right font-medium tabular-nums">
-                      {bdt(netSale(sale))}
-                    </td>
-                  </tr>
+                {(data.sales || []).filter(inRange).slice(0, 8).map((s: any) => (
+                  <tr key={s.saleId || s.invoiceNo}><td>{s.invoiceNo}</td><td>{label(String(s.date))}</td><td>{s.customerName}</td><td className="text-right">{money(s.total)}</td></tr>
                 ))}
               </tbody>
             </table>
-
-            {data.recentSales?.length === 0 && (
-              <p className="py-6 text-center text-sm text-slate-500">
-                No sales have been recorded yet.
-              </p>
-            )}
-
-            {data.recentSales === null && !loading && (
-              <p className="py-6 text-center text-sm text-slate-500">
-                Recent sales could not be loaded.
-              </p>
-            )}
-
-            {data.recentSales === null && loading && (
-              <p className="py-6 text-center text-sm text-slate-500">
-                Loading recent sales…
-              </p>
-            )}
           </div>
-        </div>
-
-        {/* Stock alerts */}
-        <div className={`${card} min-w-0`}>
-          <SectionTitle
-            title="Stock alerts"
-            href="/inventory"
-            linkText="Open inventory"
-          />
-
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500">
-                  <th className="pb-2 pr-3">Product</th>
-                  <th className="pb-2 pr-3 text-right">In stock</th>
-                  <th className="pb-2 text-right">Minimum</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {lowStock.slice(0, 6).map(product => (
-                  <tr
-                    key={product.productId}
-                    className="border-b border-slate-100 last:border-0"
-                  >
-                    <td className="py-3 pr-3">
-                      <p className="font-medium text-slate-800">
-                        {product.name}
-                      </p>
-
-                      <p className="text-xs text-slate-400">
-                        {product.sku}
-                      </p>
-                    </td>
-
-                    <td className="py-3 pr-3 text-right font-semibold text-amber-700">
-                      {qtyFmt(product.qty)} {product.unit}
-                    </td>
-
-                    <td className="py-3 text-right text-slate-600">
-                      {qtyFmt(product.minStock)} {product.unit}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {data.products === null && !loading && (
-              <p className="py-6 text-center text-sm text-slate-500">
-                Stock information could not be loaded.
-              </p>
-            )}
-
-            {data.products === null && loading && (
-              <p className="py-6 text-center text-sm text-slate-500">
-                Loading stock information…
-              </p>
-            )}
-
-            {data.products !== null && lowStock.length === 0 && (
-              <p className="py-6 text-center text-sm text-slate-500">
-                No products are currently below their minimum stock level.
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Admin-only sales analytics */}
-      {admin && <SalesAnalytics />}
-
-      <p className="text-center text-xs text-slate-400">
-        Dashboard figures are calculated by your UNIO backend.
-        Money is displayed in BDT.
-      </p>
+        </section>
+      </>}
     </div>
   );
 }
