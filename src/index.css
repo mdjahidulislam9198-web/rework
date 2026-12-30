@@ -804,3 +804,62 @@ button:disabled {
     min-height: 96px;
   }
 }
+
+/* =========================================================
+   UNIO HEADER + SIDEBAR REFINEMENT
+   ========================================================= */
+
+.topbar {
+  background: linear-gradient(
+    110deg,
+    #0B2937 0%,
+    #103B4A 65%,
+    #12495A 100%
+  );
+  min-height: 60px;
+}
+
+.topbar > div {
+  min-height: 60px;
+}
+
+/* Keep the logo area clean and visually independent. */
+.topbar a[aria-label="UNIO home"] {
+  min-width: 112px;
+  text-decoration: none;
+}
+
+.topbar a[aria-label="UNIO home"] img {
+  display: block;
+}
+
+/* Sidebar becomes a deliberate navigation workspace. */
+.sidebar {
+  background: #102B3B;
+  border-right: 1px solid rgb(255 255 255 / 7%);
+}
+
+.sidebar > div:first-child {
+  background: rgb(255 255 255 / 1.5%);
+}
+
+/* The collapse button belongs to the sidebar, not the brand. */
+.sidebar > div:first-child button {
+  flex: 0 0 auto;
+}
+
+/* Smooth sidebar resizing without affecting content rendering. */
+.sidebar {
+  will-change: width;
+}
+
+@media (max-width: 1023px) {
+  .sidebar {
+    position: relative;
+    width: 100%;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
+  }
+}
+
