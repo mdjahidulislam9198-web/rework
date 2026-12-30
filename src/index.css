@@ -1,73 +1,806 @@
+
 @import "tailwindcss";
 
-/* ═══ Brand colours: change them HERE and the top bar, menu, buttons and links all follow. ═══ */
+/* =========================================================
+   UNIO DESIGN SYSTEM
+   Direction: premium business software
+   Palette: deep ink, mineral teal, cool neutral surfaces
+   ========================================================= */
+
 @theme {
-  --color-brand: #075985;        /* top bar */
-  --color-accent: #0369A1;       /* buttons, links, active menu item */
-  --color-accent-dark: #075985;  /* button hover */
+  --color-brand: #103B4A;
+  --color-accent: #087F8C;
+  --color-accent-dark: #06636E;
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* ═══ Sky blue theme. These rules are outside Tailwind's layers, so they override the classes used in the pages. ═══ */
-body { background: #F0F9FF; color: #263238; font-family: "Segoe UI", system-ui, Roboto, Arial, sans-serif; }
-h2 { color: #0C4A6E; }
-main input:not([type="checkbox"], [type="radio"]), main select, main textarea { background: #fff; }
-input:disabled { background: #F0F9FF !important; color: #64748b; }
-:focus-visible { outline: 2px solid #0284C7; outline-offset: 2px; }
-.topbar :focus-visible { outline-color: #fff; }   /* the dark top bar needs a white focus ring */
-button:not(:disabled), select { cursor: pointer; }
-button.bg-slate-900 { background: #0369A1; }
-button.bg-slate-900:not(:disabled):hover { background: #075985; }
-main button.underline { color: #0369A1; }
-main table { background: #fff; border: 1px solid #BAE6FD; font-variant-numeric: tabular-nums; }
-main tr { border-color: #E0F2FE; }
-main thead th { background: #E0F2FE; }
-main th, main td { padding: 0.6rem 0.75rem; }
-main tbody tr:hover { background: #F0F9FF; }
-main th.text-right { text-align: right; }
+:root {
+  color-scheme: light;
 
-/* ═══ Accessibility: readable small text, visible keyboard focus, respect "reduce motion" ═══ */
-.text-slate-500 { color: #55657d; }
-.text-slate-400 { color: #5b6b82; }
-.text-white .text-slate-400, .text-white .text-slate-500, .bg-white\/5 .text-slate-400, .bg-white\/5 .text-slate-500, .bg-slate-900 .text-slate-400, .bg-slate-950 .text-slate-400 { color: #cbd5e1; }   /* dark panels keep light text */
-.text-sky-600 { color: #0369a1; }
-:focus-visible { outline: 2px solid #0369a1; outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+  --unio-ink: #142C3A;
+  --unio-ink-soft: #294657;
+  --unio-muted: #647887;
+  --unio-subtle: #8A9AA5;
 
-/* ═══ Comfort layer: larger text, higher contrast, bigger touch targets ═══ */
-@theme { --color-brand: #0B4F6C; --color-accent: #0B66A8; --color-accent-dark: #084C7E; }
-html { font-size: 93.75%; }
-body { background: #F3F5F8; color: #14212B; line-height: 1.55; }
-h2 { color: #14212B; font-size: 1.75rem; }
-h3 { font-size: 1.15rem; }
-.text-xs { font-size: 0.82rem; }
-.text-slate-400, .text-slate-500 { color: #475569; }
-.topbar .text-slate-400, .topbar .text-slate-500 { color: #475569; }
-main input:not([type="checkbox"], [type="radio"]), main select { min-height: 2.75rem; }
-main input:not([type="checkbox"], [type="radio"]), main select, main textarea { border-color: #7C8A9B; }
-main input[type="checkbox"], main input[type="radio"] { width: 1.2rem; height: 1.2rem; }
-main button:not(.underline) { min-height: 2.6rem; }
-main button.underline, main td a { padding-block: 0.35rem; }
-main table { border-color: #D5DEE8; }
-main thead th { background: #E8EEF5; color: #14212B; font-weight: 600; }
-main th, main td { padding: 0.8rem 0.9rem; }
-main tbody tr:nth-child(even) { background: #F8FAFC; }
-main tbody tr:hover { background: #EAF4FD; }
-:focus-visible { outline: 3px solid #0B66A8; outline-offset: 2px; }
+  --unio-brand: #103B4A;
+  --unio-brand-deep: #0B2937;
+  --unio-accent: #087F8C;
+  --unio-accent-hover: #06636E;
+  --unio-accent-soft: #E5F4F4;
 
-/* Titles on dark panels stay white */
-h2.text-white, h3.text-white, .text-white h2, .text-white h3 { color: #fff; }
-/* Keep table headings on one line so rows line up */
-main thead th { white-space: nowrap; }
+  --unio-page: #F3F6F8;
+  --unio-surface: #FFFFFF;
+  --unio-surface-soft: #F8FAFB;
+  --unio-border: #DFE7EB;
+  --unio-border-strong: #CBD7DE;
 
-/* ═══ Depth and colour: dark menu, tinted pages, one accent per area ═══ */
-:root { --page: #0B66A8; }
-:root:is([data-page="inventory"], [data-page="purchases"], [data-page="vendors"]) { --page: #0F766E; }
-:root:is([data-page="accounting"], [data-page="expenses"], [data-page="receivables"], [data-page="payables"]) { --page: #5B3FA8; }
-body { background: linear-gradient(180deg, #DDE7F3, #EDF1F6 22rem) fixed; }
-.sidebar { background: #0F2437; color: #E7EEF6; }
-.sidebar .text-slate-500 { color: #B8C7D9; }
-main h2:not(.text-white) { border-left: 0.4rem solid var(--page); padding-left: 0.75rem; }
-main .bg-white { box-shadow: 0 1px 2px rgb(15 36 55 / 0.08), 0 6px 18px rgb(15 36 55 / 0.07); }
-main section.bg-white, main form.bg-white { border-top: 3px solid var(--page); }
-main thead th { background: #17334D; color: #fff; }
-main thead th button { color: inherit; }
+  --unio-success: #16845B;
+  --unio-success-soft: #E8F6EF;
+  --unio-warning: #A66A13;
+  --unio-warning-soft: #FFF5E3;
+  --unio-danger: #C34444;
+  --unio-danger-soft: #FCEEEE;
+  --unio-info: #2875A5;
+  --unio-info-soft: #EAF3FA;
+
+  --unio-radius-sm: 8px;
+  --unio-radius: 12px;
+  --unio-radius-lg: 16px;
+
+  --unio-shadow-sm: 0 1px 2px rgb(16 42 55 / 5%);
+  --unio-shadow:
+    0 2px 5px rgb(16 42 55 / 4%),
+    0 8px 24px rgb(16 42 55 / 5%);
+  --unio-shadow-lg:
+    0 8px 20px rgb(16 42 55 / 7%),
+    0 24px 50px rgb(16 42 55 / 8%);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  min-width: 320px;
+  font-size: 14px;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+  background: var(--unio-page);
+  color: var(--unio-ink);
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  font-weight: 400;
+}
+
+/* =========================================================
+   TYPOGRAPHY
+   ========================================================= */
+
+h1, h2, h3, h4, h5, h6 {
+  color: var(--unio-ink);
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  font-size: clamp(1.55rem, 2vw, 1.9rem);
+  line-height: 1.2;
+  font-weight: 750;
+}
+
+h3 {
+  font-size: 1.08rem;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+h4 {
+  font-size: 0.96rem;
+  font-weight: 650;
+}
+
+p {
+  line-height: 1.55;
+}
+
+.text-slate-400 {
+  color: #788A96;
+}
+
+.text-slate-500 {
+  color: #647887;
+}
+
+.text-slate-600 {
+  color: #526875;
+}
+
+.text-slate-700 {
+  color: #344E5C;
+}
+
+.text-slate-800,
+.text-slate-900 {
+  color: var(--unio-ink);
+}
+
+/* Keep muted text legible inside dark surfaces. */
+.text-white .text-slate-400,
+.text-white .text-slate-500,
+.text-white .text-slate-600,
+.bg-slate-900 .text-slate-400,
+.bg-slate-900 .text-slate-500,
+.bg-slate-950 .text-slate-400,
+.bg-slate-950 .text-slate-500 {
+  color: #B9CAD2;
+}
+
+/* =========================================================
+   APPLICATION HEADER
+   ========================================================= */
+
+.topbar {
+  min-height: 58px;
+  background:
+    linear-gradient(110deg, #0B2937 0%, #103B4A 52%, #125465 100%);
+  color: #F7FBFC;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  box-shadow: 0 3px 12px rgb(8 35 48 / 15%);
+}
+
+.topbar > div {
+  min-height: 58px;
+}
+
+.topbar input {
+  min-height: 36px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 10%);
+  color: white;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.topbar input::placeholder {
+  color: #C1D4DB;
+}
+
+.topbar input:focus {
+  background: white;
+  color: var(--unio-ink);
+  border-color: #7CCBD0;
+  box-shadow: 0 0 0 3px rgb(124 203 208 / 20%);
+}
+
+.topbar button {
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.topbar button:hover {
+  background-color: rgb(255 255 255 / 12%);
+}
+
+.topbar button:active {
+  transform: translateY(1px);
+}
+
+/* =========================================================
+   SIDEBAR NAVIGATION
+   ========================================================= */
+
+.sidebar {
+  z-index: 30;
+  background: linear-gradient(180deg, #102C3D 0%, #0D2636 100%);
+  color: #D9E6EC;
+  border-color: rgb(255 255 255 / 7%);
+  box-shadow: 3px 0 14px rgb(10 35 49 / 5%);
+}
+
+.sidebar nav {
+  gap: 6px;
+}
+
+.sidebar nav > a,
+.sidebar nav > div > button {
+  min-height: 43px;
+  border-radius: 9px;
+  color: #C7D6DE;
+  font-size: 0.88rem;
+  font-weight: 560;
+  letter-spacing: 0.005em;
+  transition:
+    background 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+.sidebar nav > a:hover,
+.sidebar nav > div > button:hover {
+  background: rgb(255 255 255 / 7%);
+  color: #FFFFFF;
+}
+
+.sidebar nav > a[aria-current="page"] {
+  color: #FFFFFF;
+  background: linear-gradient(100deg, #087F8C 0%, #096D7C 100%);
+  box-shadow:
+    inset 3px 0 0 #7DDEE0,
+    0 3px 10px rgb(0 0 0 / 12%);
+}
+
+.sidebar nav > div > a {
+  min-height: 38px;
+  margin-top: 3px;
+  border-radius: 8px;
+  color: #B9CBD4;
+  font-size: 0.85rem;
+}
+
+.sidebar nav > div > a:hover {
+  color: white;
+  background: rgb(255 255 255 / 7%);
+}
+
+.sidebar nav > div > a[aria-current="page"] {
+  color: white;
+  background: rgb(8 127 140 / 28%);
+  box-shadow: inset 2px 0 0 #65C8CE;
+}
+
+.sidebar svg {
+  opacity: 0.92;
+}
+
+/* =========================================================
+   PAGE CANVAS AND PAGE HEADINGS
+   ========================================================= */
+
+#main {
+  min-height: calc(100vh - 58px);
+  background:
+    radial-gradient(ellipse at 85% 0%, rgb(8 127 140 / 4%), transparent 34rem),
+    var(--unio-page);
+}
+
+main {
+  color: var(--unio-ink);
+}
+
+main > div {
+  max-width: 1680px;
+  margin-inline: auto;
+}
+
+main h2:not(.text-white) {
+  position: relative;
+  padding-left: 13px;
+  border-left: 4px solid var(--unio-accent);
+  margin-bottom: 2px;
+}
+
+main h2.text-white {
+  color: #FFFFFF;
+}
+
+main h3:not(.text-white),
+main h4:not(.text-white) {
+  color: var(--unio-ink);
+}
+
+/* =========================================================
+   SURFACES / CARDS
+   ========================================================= */
+
+main .bg-white {
+  background-color: var(--unio-surface);
+  border-color: var(--unio-border);
+  box-shadow: var(--unio-shadow-sm);
+}
+
+main .rounded-lg.bg-white,
+main .rounded-xl.bg-white,
+main .rounded-2xl.bg-white {
+  border-radius: var(--unio-radius);
+}
+
+main section.bg-white,
+main form.bg-white {
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+main section.bg-white:hover {
+  border-color: #D2E0E5;
+}
+
+main .shadow,
+main .shadow-sm {
+  box-shadow: var(--unio-shadow);
+}
+
+main .shadow-lg,
+main .shadow-xl {
+  box-shadow: var(--unio-shadow-lg);
+}
+
+/* Replace the old rainbow KPI gradients with a consistent financial-card style.
+   The dashboard card content remains unchanged. */
+main .bg-gradient-to-br {
+  position: relative;
+  overflow: hidden;
+  min-height: 108px;
+  border: 1px solid var(--unio-border);
+  border-top: 3px solid var(--unio-accent);
+  border-radius: var(--unio-radius);
+  background: linear-gradient(145deg, #FFFFFF 0%, #F8FBFC 100%) !important;
+  color: var(--unio-ink) !important;
+  box-shadow: var(--unio-shadow);
+}
+
+main .bg-gradient-to-br::after {
+  position: absolute;
+  top: -30px;
+  right: -25px;
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  background: rgb(8 127 140 / 5%);
+  content: "";
+  pointer-events: none;
+}
+
+main .bg-gradient-to-br p:first-child {
+  color: var(--unio-muted) !important;
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+}
+
+main .bg-gradient-to-br p:nth-child(2) {
+  position: relative;
+  z-index: 1;
+  color: var(--unio-ink) !important;
+  font-size: clamp(1.25rem, 1.6vw, 1.65rem);
+  font-weight: 760;
+  letter-spacing: -0.035em;
+}
+
+main .bg-gradient-to-br p:last-child {
+  color: var(--unio-muted) !important;
+  font-size: 0.74rem;
+}
+
+/* =========================================================
+   BUTTONS
+   ========================================================= */
+
+main button,
+main a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+main button:not(:disabled) {
+  cursor: pointer;
+}
+
+main button {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+main button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+main button:disabled {
+  cursor: not-allowed;
+}
+
+main button.bg-sky-700,
+main button.bg-accent,
+main a.bg-accent {
+  background: var(--unio-accent);
+  color: #FFFFFF;
+  border-color: var(--unio-accent);
+}
+
+main button.bg-sky-700:hover:not(:disabled),
+main button.bg-accent:hover:not(:disabled),
+main a.bg-accent:hover {
+  background: var(--unio-accent-hover);
+  border-color: var(--unio-accent-hover);
+}
+
+main button.bg-emerald-700 {
+  background: #147A5A;
+}
+
+main button.bg-emerald-700:hover {
+  background: #0F654A;
+}
+
+main button.border-slate-300,
+main button.border-slate-400 {
+  border-color: var(--unio-border-strong);
+}
+
+main button.border-slate-300:hover:not(:disabled),
+main button.border-slate-400:hover:not(:disabled) {
+  background-color: #F2F7F8;
+  border-color: #A9BBC4;
+}
+
+main button.underline {
+  color: var(--unio-accent);
+  text-underline-offset: 3px;
+}
+
+main button.underline:hover {
+  color: var(--unio-accent-hover);
+}
+
+/* =========================================================
+   FORMS AND SEARCH
+   ========================================================= */
+
+main input:not([type="checkbox"], [type="radio"]),
+main select,
+main textarea {
+  color: var(--unio-ink);
+  background: #FFFFFF;
+  border: 1px solid var(--unio-border-strong);
+  border-radius: 9px;
+  font: inherit;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background 150ms ease;
+}
+
+main input:not([type="checkbox"], [type="radio"]),
+main select {
+  min-height: 40px;
+}
+
+main textarea {
+  min-height: 88px;
+}
+
+main input::placeholder,
+main textarea::placeholder {
+  color: #91A0A9;
+}
+
+main input:not([type="checkbox"], [type="radio"]):hover,
+main select:hover,
+main textarea:hover {
+  border-color: #A9BBC4;
+}
+
+main input:not([type="checkbox"], [type="radio"]):focus,
+main select:focus,
+main textarea:focus {
+  outline: none;
+  border-color: var(--unio-accent);
+  box-shadow: 0 0 0 3px rgb(8 127 140 / 12%);
+}
+
+main input:disabled,
+main select:disabled,
+main textarea:disabled {
+  background: #F1F4F6 !important;
+  color: #8796A0;
+  cursor: not-allowed;
+}
+
+main input[type="checkbox"],
+main input[type="radio"] {
+  accent-color: var(--unio-accent);
+}
+
+main label {
+  color: var(--unio-ink-soft);
+}
+
+/* =========================================================
+   TABLES
+   ========================================================= */
+
+main table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  background: #FFFFFF;
+  border: 1px solid var(--unio-border);
+  border-radius: 10px;
+  color: var(--unio-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+main thead th {
+  padding: 13px 14px;
+  background: #EDF3F5;
+  color: #35515F;
+  border-bottom: 1px solid #DCE6EA;
+  font-size: 0.76rem;
+  font-weight: 720;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+main thead th:first-child {
+  border-top-left-radius: 9px;
+}
+
+main thead th:last-child {
+  border-top-right-radius: 9px;
+}
+
+main tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #EAF0F2;
+  color: #344E5C;
+  font-size: 0.86rem;
+  vertical-align: middle;
+}
+
+main tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+main tbody tr:nth-child(even) {
+  background: #FAFCFD;
+}
+
+main tbody tr:hover {
+  background: #F0F8F8;
+}
+
+main tbody tr.cursor-pointer {
+  cursor: pointer;
+}
+
+main th.text-right,
+main td.text-right {
+  text-align: right;
+}
+
+/* =========================================================
+   STATUS INDICATORS
+   ========================================================= */
+
+main .bg-green-100 {
+  background: var(--unio-success-soft);
+}
+
+main .text-green-800,
+main .text-green-700 {
+  color: var(--unio-success);
+}
+
+main .bg-amber-100 {
+  background: var(--unio-warning-soft);
+}
+
+main .text-amber-800,
+main .text-amber-700 {
+  color: var(--unio-warning);
+}
+
+main .bg-red-100 {
+  background: var(--unio-danger-soft);
+}
+
+main .text-red-800,
+main .text-red-700 {
+  color: var(--unio-danger);
+}
+
+main .bg-sky-100 {
+  background: var(--unio-info-soft);
+}
+
+main .text-sky-800,
+main .text-sky-700 {
+  color: var(--unio-info);
+}
+
+/* Keep semantic status labels compact and consistent. */
+main td span.rounded,
+main td span.rounded-full {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.025em;
+}
+
+/* =========================================================
+   POS WORKSPACE
+   ========================================================= */
+
+/* The checkout panel should remain visually distinct from the catalogue. */
+main #bill {
+  border: 1px solid #D6E2E7;
+  border-radius: 16px;
+  background: #FFFFFF;
+  box-shadow: var(--unio-shadow-lg);
+}
+
+main #bill > div:first-child {
+  border-radius: 15px 15px 0 0;
+}
+
+/* Product tiles: clearer separation and more deliberate hover/selection. */
+main button[aria-pressed="true"] {
+  border-color: var(--unio-accent);
+  background: var(--unio-accent);
+  color: #FFFFFF;
+  box-shadow: 0 3px 9px rgb(8 127 140 / 16%);
+}
+
+main button[aria-pressed="false"]:hover {
+  border-color: #8FC7CB;
+  background: #F1F9F9;
+}
+
+/* POS category filters are pills, not primary action buttons. */
+main .rounded-full[aria-pressed] {
+  min-height: 34px;
+  padding-inline: 13px;
+  font-size: 0.76rem;
+}
+
+main .rounded-full[aria-pressed="true"] {
+  background: var(--unio-accent);
+  border-color: var(--unio-accent);
+  color: white;
+}
+
+/* =========================================================
+   PAGINATION AND SCROLL AREAS
+   ========================================================= */
+
+main [aria-label="Pagination"] button,
+main nav[aria-label="Pagination"] button {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+main .overflow-x-auto {
+  scrollbar-color: #B9C9D0 transparent;
+  scrollbar-width: thin;
+}
+
+main .overflow-x-auto:focus-visible,
+main .overflow-auto:focus-visible {
+  outline: 2px solid var(--unio-accent);
+  outline-offset: 3px;
+}
+
+/* =========================================================
+   FEEDBACK / ALERTS
+   ========================================================= */
+
+main [role="alert"] {
+  border-radius: 10px;
+}
+
+main [role="status"] {
+  border-radius: 10px;
+}
+
+main .bg-red-50 {
+  border-color: #F0CCCC;
+}
+
+main .bg-amber-50 {
+  border-color: #EEDDBA;
+}
+
+main .bg-green-50 {
+  border-color: #C8E8D7;
+}
+
+/* =========================================================
+   GLOBAL ACCESSIBILITY
+   ========================================================= */
+
+:focus-visible {
+  outline: 3px solid #31A7B0;
+  outline-offset: 2px;
+}
+
+.topbar :focus-visible {
+  outline-color: #FFFFFF;
+}
+
+button:disabled {
+  opacity: 0.58;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* =========================================================
+   RESPONSIVE REFINEMENTS
+   ========================================================= */
+
+@media (min-width: 1024px) {
+  #main {
+    padding-top: 28px;
+    padding-bottom: 32px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .sidebar {
+    box-shadow: 0 8px 18px rgb(10 35 49 / 12%);
+  }
+
+  .sidebar nav > a,
+  .sidebar nav > div > button {
+    min-height: 45px;
+  }
+
+  main {
+    padding-inline: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  html {
+    font-size: 13.5px;
+  }
+
+  #main {
+    min-height: calc(100vh - 58px);
+  }
+
+  main table {
+    min-width: 620px;
+  }
+
+  main thead th {
+    padding: 11px 10px;
+  }
+
+  main tbody td {
+    padding: 10px;
+  }
+
+  main .bg-gradient-to-br {
+    min-height: 96px;
+  }
+}
