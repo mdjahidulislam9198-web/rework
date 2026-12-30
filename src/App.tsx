@@ -1,3 +1,4 @@
+
 import {
   Component,
   useEffect,
@@ -39,8 +40,10 @@ import Customers from './pages/Customers';
 import Sales from './pages/Sales';
 import OpeningBalances from './pages/OpeningBalances';
 
-// Session countdown.
-// Automatic logout is initiated only once when the session expires.
+// ---------------------------------------------------------
+// SESSION COUNTDOWN
+// ---------------------------------------------------------
+
 function Countdown() {
   const { user, logout } = useAuth();
 
@@ -92,7 +95,10 @@ function Countdown() {
   );
 }
 
-// Page error boundary.
+// ---------------------------------------------------------
+// PAGE ERROR BOUNDARY
+// ---------------------------------------------------------
+
 class PageGuard extends Component<
   { children: ReactNode },
   { failed: boolean }
@@ -111,16 +117,27 @@ class PageGuard extends Component<
     return this.state.failed ? (
       <div
         role="alert"
-        className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800"
+        className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-800"
       >
-        This page could not be shown. Your data is safe. Try another page
-        or refresh (Ctrl + F5). If it keeps happening, tell your administrator.
+        <h3 className="mb-2 font-semibold text-red-900">
+          Unable to display this page
+        </h3>
+
+        <p className="text-sm">
+          Your data is safe. Try another page or refresh
+          (Ctrl + F5). If the problem continues, contact
+          your administrator.
+        </p>
       </div>
     ) : (
       this.props.children
     );
   }
 }
+
+// ---------------------------------------------------------
+// PAGE TITLES
+// ---------------------------------------------------------
 
 const TITLES: Record<string, string> = {
   '/': 'Dashboard',
@@ -140,10 +157,15 @@ const TITLES: Record<string, string> = {
   '/account': 'Account',
 };
 
+// ---------------------------------------------------------
+// PAGE QUALITY HELPERS
+// ---------------------------------------------------------
+
 function usePageQuality(pathname: string) {
   useEffect(() => {
     document.title =
-      (TITLES[pathname] ? TITLES[pathname] + ' · ' : '') + 'UNIO';
+      (TITLES[pathname] ? TITLES[pathname] + ' · ' : '') +
+      'UNIO';
   }, [pathname]);
 
   useEffect(() => {
@@ -176,7 +198,30 @@ function usePageQuality(pathname: string) {
   }, [pathname]);
 }
 
-// Main authenticated application layout.
+// ---------------------------------------------------------
+// HEADER NAVIGATION ICON
+// ---------------------------------------------------------
+
+function MenuIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    >
+      <path d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------
+// MAIN AUTHENTICATED APPLICATION LAYOUT
+// ---------------------------------------------------------
+
 function Layout() {
   const { user, logout } = useAuth();
   const location = useLocation();
@@ -192,49 +237,132 @@ function Layout() {
         Skip to content
       </a>
 
-      <div role="banner" className="sticky top-0 z-40 shadow-sm">
+      {/* APPLICATION HEADER */}
+
+      <header className="sticky top-0 z-40">
         <div className="topbar bg-brand text-white">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+          <div
+            className="
+              flex min-h-[60px] flex-wrap items-center
+              gap-x-3 gap-y-2 px-4 py-2
+              lg:flex-nowrap
+            "
+          >
+            {/* NAVIGATION CONTROL */}
+
+            <button
+              type="button"
+              aria-label="Toggle navigation"
+              aria-controls="primary-navigation"
+              title="Collapse or expand navigation"
+              onClick={() =>
+                window.dispatchEvent(new Event('unio-menu'))
+              }
+              className="
+                grid h-10 w-10 shrink-0 place-items-center
+                rounded-lg border border-white/10
+                text-white
+                transition-all duration-200
+                hover:border-white/20
+                hover:bg-white/10
+                active:scale-95
+                focus-visible:outline
+                focus-visible:outline-2
+                focus-visible:outline-offset-2
+                focus-visible:outline-white
+              "
+            >
+              <MenuIcon />
+            </button>
+
+            {/* SEPARATOR */}
+
+            <div
+              aria-hidden="true"
+              className="hidden h-8 w-px shrink-0 bg-white/20 sm:block"
+            />
+
+            {/* UNIO BRAND */}
+
             <Link
               to="/"
-              className="flex shrink-0 items-center gap-2"
+              aria-label="UNIO home"
+              className="
+                group flex shrink-0 items-center gap-2.5
+                rounded-lg py-1 pr-2
+                transition-opacity hover:opacity-90
+              "
             >
-              <span className="rounded-md bg-white p-0.5">
+              <span
+                className="
+                  grid h-9 w-9 place-items-center
+                  rounded-lg bg-white p-0.5
+                  shadow-sm
+                "
+              >
                 <img
                   src={mark}
                   alt=""
-                  className="h-8 w-8 object-contain"
+                  className="h-full w-full object-contain"
                 />
               </span>
 
-              <span className="text-xl font-bold tracking-widest">
+              <span
+                className="
+                  text-xl font-bold tracking-[0.16em]
+                  text-white
+                "
+              >
                 UNIO
               </span>
             </Link>
 
-            <button type="button" aria-label="Show or hide menu" aria-controls="primary-navigation" onClick={() => window.dispatchEvent(new Event('unio-menu'))} className="order-first h-10 w-10 rounded-md text-xl text-white hover:bg-white/10">☰</button>
+            {/* GLOBAL SEARCH */}
 
-            <div className="order-last w-full md:order-none md:w-auto md:flex-1">
-              <TopTools />
+            <div
+              className="
+                order-last w-full min-w-0
+                lg:order-none lg:ml-3 lg:w-auto lg:flex-1
+              "
+            >
+              <div className="max-w-[620px]">
+                <TopTools />
+              </div>
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-3 text-sm">
+            {/* USER SESSION AND ACCOUNT */}
+
+            <div
+              className="
+                ml-auto flex shrink-0 items-center
+                gap-2.5 text-sm sm:gap-3
+              "
+            >
               <Countdown />
 
               <span
                 aria-hidden="true"
-                className="grid h-7 w-7 place-items-center rounded-full bg-white/20 text-xs font-semibold uppercase"
+                className="
+                  grid h-8 w-8 place-items-center
+                  rounded-full border border-white/15
+                  bg-white/15 text-xs font-semibold uppercase
+                "
               >
                 {user?.username?.[0]}
               </span>
 
-              <span className="hidden sm:inline">
+              <span className="hidden text-sm font-medium text-white/90 sm:inline">
                 {user?.username}
               </span>
 
               <button
                 type="button"
-                className="rounded-md border border-white/40 px-3 py-1 text-xs font-medium hover:bg-white/10"
+                className="
+                  rounded-lg border border-white/25
+                  px-3 py-2 text-xs font-semibold
+                  text-white transition-colors
+                  hover:border-white/50 hover:bg-white/10
+                "
                 onClick={() => void logout()}
               >
                 Sign out
@@ -242,51 +370,81 @@ function Layout() {
             </div>
           </div>
         </div>
+      </header>
 
-      </div>
+      {/* APPLICATION BODY */}
 
       <div className="lg:flex lg:items-start">
         <NavBar admin={user?.role === 'ADMIN'} />
 
-      <main
-        id="main"
-        tabIndex={-1}
-        className="min-w-0 flex-1 px-4 py-6 outline-none lg:px-8"
-      >
-        <PageGuard key={location.pathname + location.search}>
-          <Outlet />
-        </PageGuard>
-      </main>
+        <main
+          id="main"
+          tabIndex={-1}
+          className="
+            min-w-0 flex-1 px-4 py-6
+            outline-none lg:px-8
+          "
+        >
+          <PageGuard
+            key={location.pathname + location.search}
+          >
+            <Outlet />
+          </PageGuard>
+        </main>
       </div>
     </div>
   );
 }
 
-// These frontend guards improve navigation.
-// The backend remains responsible for enforcing permissions.
+// ---------------------------------------------------------
+// AUTHENTICATION GUARD
+// ---------------------------------------------------------
+
 function RequireAuth() {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return <p className="p-6 text-slate-600">Loading…</p>;
+    return (
+      <p className="p-6 text-slate-600">
+        Loading…
+      </p>
+    );
   }
 
-  return user ? <Layout /> : <Navigate to="/login" replace />;
+  return user
+    ? <Layout />
+    : <Navigate to="/login" replace />;
 }
 
-function AdminOnly({ children }: { children: ReactElement }) {
+// ---------------------------------------------------------
+// ADMIN GUARD
+// ---------------------------------------------------------
+
+function AdminOnly({
+  children,
+}: {
+  children: ReactElement;
+}) {
   return useAuth().user?.role === 'ADMIN'
     ? children
     : <Navigate to="/" replace />;
 }
 
+// ---------------------------------------------------------
+// APPLICATION ROUTES
+// ---------------------------------------------------------
+
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
+      <Route
+        path="/login"
+        element={<Login />}
+      />
 
       <Route element={<RequireAuth />}>
         <Route index element={<Dashboard />} />
+
         <Route path="sell" element={<Pos />} />
         <Route path="sales" element={<Sales />} />
         <Route path="customers" element={<Customers />} />
@@ -294,53 +452,95 @@ export default function App() {
 
         <Route
           path="purchases"
-          element={<AdminOnly><Purchases /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Purchases />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="vendors"
-          element={<AdminOnly><Vendors /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Vendors />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="receivables"
-          element={<AdminOnly><Receivables /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Receivables />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="accounting"
-          element={<AdminOnly><Accounting /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Accounting />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="expenses"
-          element={<AdminOnly><Expenses /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Expenses />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="payables"
-          element={<AdminOnly><Payables /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Payables />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="users"
-          element={<AdminOnly><Users /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Users />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="opening"
-          element={<AdminOnly><OpeningBalances /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <OpeningBalances />
+            </AdminOnly>
+          }
         />
 
         <Route
           path="settings"
-          element={<AdminOnly><Settings /></AdminOnly>}
+          element={
+            <AdminOnly>
+              <Settings />
+            </AdminOnly>
+          }
         />
 
-        <Route path="account" element={<Account />} />
+        <Route
+          path="account"
+          element={<Account />}
+        />
       </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="*"
+        element={<Navigate to="/" replace />}
+      />
     </Routes>
   );
 }
