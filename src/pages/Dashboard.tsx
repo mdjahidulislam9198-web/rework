@@ -315,7 +315,7 @@ function SalesAnalytics() {
 
   function bucketLabel(date: string, mode: AnalyticsPeriod) {
     if (mode === 'daily') {
-      return date.slice(5);
+      return dayName(date);
     }
 
     const parsed = new Date(`${date}T12:00:00`);
@@ -330,9 +330,9 @@ function SalesAnalytics() {
     const day = parsed.getDay();
     const mondayOffset = day === 0 ? -6 : 1 - day;
 
-    parsed.setDate(parsed.getDate() - mondayOffset);
+    parsed.setDate(parsed.getDate() + mondayOffset);
 
-    return `Week ${dateValue(parsed).slice(5)}`;
+    return `Week of ${dayName(dateValue(parsed))}`;
   }
 
   const chartRows = (() => {
@@ -688,6 +688,9 @@ function SalesAnalytics() {
    MAIN DASHBOARD
 ========================================================= */
 
+const dayName = (d: string) =>
+  new Date(`${String(d).slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
 export default function Dashboard() {
   const { user } = useAuth();
   const admin = user?.role === 'ADMIN';
@@ -992,7 +995,9 @@ export default function Dashboard() {
       </div>
 
       {/* Quick actions: the everyday tasks, first and large */}
-      <section aria-label="Quick actions" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <details open>
+        <summary className="mb-3 cursor-pointer font-semibold">Quick actions (show / hide)</summary>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           ['/sell', '🛒', 'New sale'],
           ['/sales', '🧾', 'Sales history'],
@@ -1013,7 +1018,8 @@ export default function Dashboard() {
             {label}
           </Link>
         ))}
-      </section>
+      </div>
+      </details>
 
       {/* Partial loading errors */}
       {data.errors.length > 0 && (
@@ -1089,7 +1095,7 @@ export default function Dashboard() {
                       {sale.invoiceNo}
 
                       <p className="text-xs font-normal text-slate-400">
-                        {sale.date}
+                        {dayName(sale.date)}
                       </p>
                     </td>
 
