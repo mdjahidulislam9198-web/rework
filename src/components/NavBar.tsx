@@ -132,7 +132,7 @@ function Icon({ d }: { d: string }) {
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="h-5 w-5 shrink-0"
+      className="h-6 w-6 shrink-0"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"
@@ -177,8 +177,8 @@ function CollapseIcon({ collapsed }: { collapsed: boolean }) {
 
 const row = ({ isActive }: { isActive: boolean }) =>
   [
-    'flex min-h-11 items-center gap-3 rounded-xl px-3 py-2',
-    'text-sm font-semibold transition-all duration-150',
+    'flex min-h-[54px] items-center gap-3 rounded-xl px-3 py-2',
+    'text-[13px] font-semibold tracking-[0.01em] transition-all duration-150',
     'focus-visible:outline focus-visible:outline-2',
     'focus-visible:outline-offset-2 focus-visible:outline-teal-300',
     isActive
@@ -359,7 +359,7 @@ export default function NavBar({
                   title={slim ? group.label : undefined}
                   className={row}
                 >
-                  <Icon d={group.icon} />
+                  <span className="sidebar-icon"><Icon d={group.icon} /></span>
 
                   <span
                     className={
@@ -412,21 +412,22 @@ export default function NavBar({
                       [group.label]: !shown,
                     }));
                   }}
+                  data-active={activeGroup}
                   className={[
-                    'flex min-h-11 w-full items-center gap-3',
+                    'flex min-h-[54px] w-full items-center gap-3',
                     'rounded-xl px-3 text-left',
-                    'text-sm font-semibold',
+                    'text-[13px] font-semibold tracking-[0.01em]',
                     'transition-all duration-150',
                     'focus-visible:outline focus-visible:outline-2',
                     'focus-visible:outline-offset-2',
                     'focus-visible:outline-teal-300',
                     activeGroup
-                      ? 'bg-white/[0.09] text-white'
-                      : 'text-slate-300 hover:bg-white/[0.08] hover:text-white',
+                      ? 'bg-white/[0.10] text-white'
+                      : 'text-slate-200 hover:bg-white/[0.08] hover:text-white',
                     slim ? 'lg:justify-center' : '',
                   ].join(' ')}
                 >
-                  <Icon d={group.icon} />
+                  <span className="sidebar-icon"><Icon d={group.icon} /></span>
 
                   <span
                     className={
@@ -461,8 +462,8 @@ export default function NavBar({
                   <div
                     id={`navigation-${groupId}`}
                     className={[
-                      'mt-1 space-y-1',
-                      'border-l border-white/10 ml-[21px] pl-2',
+                      'mt-2 space-y-1.5',
+                      'border-l border-white/15 ml-[25px] pl-3',
                       slim ? 'lg:hidden' : '',
                     ].join(' ')}
                   >
@@ -473,15 +474,15 @@ export default function NavBar({
                         title={item.hint}
                         className={({ isActive }) =>
                           [
-                            'flex min-h-10 items-center',
-                            'rounded-lg px-3 py-2',
-                            'text-sm transition-all duration-150',
+                            'flex min-h-[42px] items-center',
+                            'rounded-lg px-3 py-2.5',
+                            'text-[13px] font-medium tracking-[0.005em] transition-all duration-150',
                             'focus-visible:outline focus-visible:outline-2',
                             'focus-visible:outline-offset-2',
                             'focus-visible:outline-teal-300',
                             isActive
-                              ? 'border-l-2 border-teal-300 bg-teal-500/20 text-white font-semibold'
-                              : 'border-l-2 border-transparent text-slate-400 hover:bg-white/[0.07] hover:text-white',
+                              ? 'bg-teal-500/20 text-white font-semibold shadow-[inset_2px_0_0_#65C8CE]'
+                              : 'text-slate-300 hover:bg-white/[0.08] hover:text-white',
                           ].join(' ')
                         }
                       >
