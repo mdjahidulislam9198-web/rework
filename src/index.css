@@ -2,37 +2,38 @@
 @import "tailwindcss";
 
 /* =========================================================
-   UNIO DESIGN SYSTEM
-   Direction: premium business software
-   Palette: deep ink, mineral teal, cool neutral surfaces
+   UNIO — GLOBAL DESIGN SYSTEM
+   Premium business software: deep navy, refined teal,
+   clean surfaces, clear financial data hierarchy.
    ========================================================= */
 
 @theme {
   --color-brand: #103B4A;
   --color-accent: #087F8C;
   --color-accent-dark: #06636E;
-  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
 }
 
 :root {
   color-scheme: light;
 
-  --unio-ink: #142C3A;
-  --unio-ink-soft: #294657;
-  --unio-muted: #647887;
-  --unio-subtle: #8A9AA5;
+  --unio-ink: #172F3D;
+  --unio-ink-soft: #38515E;
+  --unio-muted: #687D89;
+  --unio-subtle: #8B9BA4;
 
   --unio-brand: #103B4A;
   --unio-brand-deep: #0B2937;
   --unio-accent: #087F8C;
   --unio-accent-hover: #06636E;
-  --unio-accent-soft: #E5F4F4;
+  --unio-accent-soft: #E7F4F4;
 
   --unio-page: #F3F6F8;
   --unio-surface: #FFFFFF;
   --unio-surface-soft: #F8FAFB;
-  --unio-border: #DFE7EB;
-  --unio-border-strong: #CBD7DE;
+  --unio-border: #E0E8EC;
+  --unio-border-strong: #CBD7DD;
 
   --unio-success: #16845B;
   --unio-success-soft: #E8F6EF;
@@ -47,7 +48,7 @@
   --unio-radius: 12px;
   --unio-radius-lg: 16px;
 
-  --unio-shadow-sm: 0 1px 2px rgb(16 42 55 / 5%);
+  --unio-shadow-sm: 0 1px 3px rgb(16 42 55 / 5%);
   --unio-shadow:
     0 2px 5px rgb(16 42 55 / 4%),
     0 8px 24px rgb(16 42 55 / 5%);
@@ -72,17 +73,35 @@ body {
   margin: 0;
   background: var(--unio-page);
   color: var(--unio-ink);
-  font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
   font-size: 0.94rem;
   line-height: 1.55;
   font-weight: 400;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* =========================================================
    TYPOGRAPHY
    ========================================================= */
 
-h1, h2, h3, h4, h5, h6 {
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
   color: var(--unio-ink);
   letter-spacing: -0.025em;
 }
@@ -129,7 +148,7 @@ p {
   color: var(--unio-ink);
 }
 
-/* Keep muted text legible inside dark surfaces. */
+/* Maintain readable muted text on dark surfaces. */
 .text-white .text-slate-400,
 .text-white .text-slate-500,
 .text-white .text-slate-600,
@@ -141,26 +160,39 @@ p {
 }
 
 /* =========================================================
-   APPLICATION HEADER
+   GLOBAL HEADER
    ========================================================= */
 
 .topbar {
-  min-height: 58px;
-  background:
-    linear-gradient(110deg, #0B2937 0%, #103B4A 52%, #125465 100%);
+  min-height: 60px;
   color: #F7FBFC;
+  background: linear-gradient(
+    110deg,
+    #0B2937 0%,
+    #103B4A 58%,
+    #12495A 100%
+  );
   border-bottom: 1px solid rgb(255 255 255 / 8%);
-  box-shadow: 0 3px 12px rgb(8 35 48 / 15%);
+  box-shadow: 0 3px 14px rgb(8 35 48 / 14%);
 }
 
 .topbar > div {
-  min-height: 58px;
+  min-height: 60px;
+}
+
+.topbar a[aria-label="UNIO home"] {
+  min-width: 112px;
+  text-decoration: none;
+}
+
+.topbar a[aria-label="UNIO home"] img {
+  display: block;
 }
 
 .topbar input {
-  min-height: 36px;
-  border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 9px;
+  min-height: 38px;
+  border: 1px solid rgb(255 255 255 / 13%);
+  border-radius: 10px;
   background: rgb(255 255 255 / 10%);
   color: white;
   transition:
@@ -201,10 +233,14 @@ p {
 
 .sidebar {
   z-index: 30;
-  background: linear-gradient(180deg, #102C3D 0%, #0D2636 100%);
   color: #D9E6EC;
+  background: #102B3B;
   border-color: rgb(255 255 255 / 7%);
   box-shadow: 3px 0 14px rgb(10 35 49 / 5%);
+}
+
+.sidebar > div:first-child {
+  background: rgb(255 255 255 / 1.5%);
 }
 
 .sidebar nav {
@@ -214,7 +250,7 @@ p {
 .sidebar nav > a,
 .sidebar nav > div > button {
   min-height: 43px;
-  border-radius: 9px;
+  border-radius: 10px;
   color: #C7D6DE;
   font-size: 0.88rem;
   font-weight: 560;
@@ -233,7 +269,11 @@ p {
 
 .sidebar nav > a[aria-current="page"] {
   color: #FFFFFF;
-  background: linear-gradient(100deg, #087F8C 0%, #096D7C 100%);
+  background: linear-gradient(
+    100deg,
+    #087F8C 0%,
+    #096D7C 100%
+  );
   box-shadow:
     inset 3px 0 0 #7DDEE0,
     0 3px 10px rgb(0 0 0 / 12%);
@@ -263,13 +303,17 @@ p {
 }
 
 /* =========================================================
-   PAGE CANVAS AND PAGE HEADINGS
+   PAGE CANVAS
    ========================================================= */
 
 #main {
-  min-height: calc(100vh - 58px);
+  min-height: calc(100vh - 60px);
   background:
-    radial-gradient(ellipse at 85% 0%, rgb(8 127 140 / 4%), transparent 34rem),
+    radial-gradient(
+      ellipse at 85% 0%,
+      rgb(8 127 140 / 4%),
+      transparent 34rem
+    ),
     var(--unio-page);
 }
 
@@ -299,7 +343,7 @@ main h4:not(.text-white) {
 }
 
 /* =========================================================
-   SURFACES / CARDS
+   CARDS AND SURFACES
    ========================================================= */
 
 main .bg-white {
@@ -335,8 +379,7 @@ main .shadow-xl {
   box-shadow: var(--unio-shadow-lg);
 }
 
-/* Replace the old rainbow KPI gradients with a consistent financial-card style.
-   The dashboard card content remains unchanged. */
+/* Consistent dashboard KPI cards. */
 main .bg-gradient-to-br {
   position: relative;
   overflow: hidden;
@@ -344,7 +387,11 @@ main .bg-gradient-to-br {
   border: 1px solid var(--unio-border);
   border-top: 3px solid var(--unio-accent);
   border-radius: var(--unio-radius);
-  background: linear-gradient(145deg, #FFFFFF 0%, #F8FBFC 100%) !important;
+  background: linear-gradient(
+    145deg,
+    #FFFFFF 0%,
+    #F8FBFC 100%
+  ) !important;
   color: var(--unio-ink) !important;
   box-shadow: var(--unio-shadow);
 }
@@ -383,13 +430,8 @@ main .bg-gradient-to-br p:last-child {
 }
 
 /* =========================================================
-   BUTTONS
+   BUTTONS AND INTERACTIVE ELEMENTS
    ========================================================= */
-
-main button,
-main a {
-  -webkit-tap-highlight-color: transparent;
-}
 
 main button:not(:disabled) {
   cursor: pointer;
@@ -456,7 +498,7 @@ main button.underline:hover {
 }
 
 /* =========================================================
-   FORMS AND SEARCH
+   FORMS AND INPUTS
    ========================================================= */
 
 main input:not([type="checkbox"], [type="radio"]),
@@ -546,14 +588,6 @@ main thead th {
   white-space: nowrap;
 }
 
-main thead th:first-child {
-  border-top-left-radius: 9px;
-}
-
-main thead th:last-child {
-  border-top-right-radius: 9px;
-}
-
 main tbody td {
   padding: 12px 14px;
   border-bottom: 1px solid #EAF0F2;
@@ -623,7 +657,6 @@ main .text-sky-700 {
   color: var(--unio-info);
 }
 
-/* Keep semantic status labels compact and consistent. */
 main td span.rounded,
 main td span.rounded-full {
   display: inline-flex;
@@ -641,7 +674,6 @@ main td span.rounded-full {
    POS WORKSPACE
    ========================================================= */
 
-/* The checkout panel should remain visually distinct from the catalogue. */
 main #bill {
   border: 1px solid #D6E2E7;
   border-radius: 16px;
@@ -653,7 +685,6 @@ main #bill > div:first-child {
   border-radius: 15px 15px 0 0;
 }
 
-/* Product tiles: clearer separation and more deliberate hover/selection. */
 main button[aria-pressed="true"] {
   border-color: var(--unio-accent);
   background: var(--unio-accent);
@@ -666,7 +697,6 @@ main button[aria-pressed="false"]:hover {
   background: #F1F9F9;
 }
 
-/* POS category filters are pills, not primary action buttons. */
 main .rounded-full[aria-pressed] {
   min-height: 34px;
   padding-inline: 13px;
@@ -702,13 +732,10 @@ main .overflow-auto:focus-visible {
 }
 
 /* =========================================================
-   FEEDBACK / ALERTS
+   ALERTS AND FEEDBACK
    ========================================================= */
 
-main [role="alert"] {
-  border-radius: 10px;
-}
-
+main [role="alert"],
 main [role="status"] {
   border-radius: 10px;
 }
@@ -726,7 +753,7 @@ main .bg-green-50 {
 }
 
 /* =========================================================
-   GLOBAL ACCESSIBILITY
+   ACCESSIBILITY
    ========================================================= */
 
 :focus-visible {
@@ -754,7 +781,7 @@ button:disabled {
 }
 
 /* =========================================================
-   RESPONSIVE REFINEMENTS
+   RESPONSIVE LAYOUT
    ========================================================= */
 
 @media (min-width: 1024px) {
@@ -766,6 +793,11 @@ button:disabled {
 
 @media (max-width: 1023px) {
   .sidebar {
+    position: relative;
+    width: 100%;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
     box-shadow: 0 8px 18px rgb(10 35 49 / 12%);
   }
 
@@ -785,7 +817,7 @@ button:disabled {
   }
 
   #main {
-    min-height: calc(100vh - 58px);
+    min-height: calc(100vh - 60px);
   }
 
   main table {
@@ -804,62 +836,3 @@ button:disabled {
     min-height: 96px;
   }
 }
-
-/* =========================================================
-   UNIO HEADER + SIDEBAR REFINEMENT
-   ========================================================= */
-
-.topbar {
-  background: linear-gradient(
-    110deg,
-    #0B2937 0%,
-    #103B4A 65%,
-    #12495A 100%
-  );
-  min-height: 60px;
-}
-
-.topbar > div {
-  min-height: 60px;
-}
-
-/* Keep the logo area clean and visually independent. */
-.topbar a[aria-label="UNIO home"] {
-  min-width: 112px;
-  text-decoration: none;
-}
-
-.topbar a[aria-label="UNIO home"] img {
-  display: block;
-}
-
-/* Sidebar becomes a deliberate navigation workspace. */
-.sidebar {
-  background: #102B3B;
-  border-right: 1px solid rgb(255 255 255 / 7%);
-}
-
-.sidebar > div:first-child {
-  background: rgb(255 255 255 / 1.5%);
-}
-
-/* The collapse button belongs to the sidebar, not the brand. */
-.sidebar > div:first-child button {
-  flex: 0 0 auto;
-}
-
-/* Smooth sidebar resizing without affecting content rendering. */
-.sidebar {
-  will-change: width;
-}
-
-@media (max-width: 1023px) {
-  .sidebar {
-    position: relative;
-    width: 100%;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid rgb(255 255 255 / 8%);
-  }
-}
-
