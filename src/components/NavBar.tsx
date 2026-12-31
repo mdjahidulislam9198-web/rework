@@ -506,18 +506,6 @@ export default function NavBar({
           })}
         </nav>
 
-        {/* SIDEBAR FOOTER */}
-
-        {!slim && (
-          <div className="mt-8 border-t border-white/[0.08] px-3 pt-4">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-              UNIO Workspace
-            </p>
-            <p className="mt-1 text-xs text-slate-400">
-              Business management system
-            </p>
-          </div>
-        )}
       </div>
     </aside>
   );
