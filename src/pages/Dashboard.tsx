@@ -155,7 +155,7 @@ export default function Dashboard() {
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_0_4px_rgba(110,231,183,.12)]" />
               UNIO intelligence · Business overview
             </div>
-            <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting}, {user?.fullName || user?.username || 'there'}.</h1>
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{greeting}, {user?.fullName || user?.username || 'there'}.</h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-slate-200/75">
               Your business at a glance. Review performance, monitor cash exposure and spot what needs attention.
             </p>
