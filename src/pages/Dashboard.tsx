@@ -41,8 +41,8 @@ function Glyph({ name, className = 'h-5 w-5' }: { name: string; className?: stri
   return <svg {...common}>{paths[name] || <circle cx="12" cy="12" r="9" />}</svg>;
 }
 
-function Metric({ title, value, note, tone, icon, featured = false }: {
-  title: string; value: string | number; note: string; tone: string; icon: string; featured?: boolean;
+function Metric({ title, value, note, tone, icon, surface = 'bg-white', featured = false }: {
+  title: string; value: string | number; note: string; tone: string; icon: string; surface?: string; featured?: boolean;
 }) {
   return (
     <article className={(featured
