@@ -244,7 +244,46 @@ p {
 }
 
 .sidebar nav {
-  gap: 6px;
+  gap: 8px;
+}
+
+/* Stronger icon tiles and clearer hierarchy for primary navigation. */
+.sidebar .sidebar-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border: 1px solid rgb(220 239 245 / 12%);
+  border-radius: 11px;
+  background: rgb(255 255 255 / 5%);
+  color: #D7EAF0;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sidebar .sidebar-icon svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.9;
+}
+
+.sidebar nav > div > button[ data-active="true"] .sidebar-icon,
+.sidebar nav > div > button[data-active="true"] .sidebar-icon {
+  border-color: rgb(116 224 222 / 35%);
+  background: rgb(8 127 140 / 28%);
+  color: #8DE2DF;
+}
+
+.sidebar nav > a[aria-current="page"] .sidebar-icon {
+  border-color: rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 12%);
+  color: #FFFFFF;
+}
+
+.sidebar nav > div > button:hover .sidebar-icon {
+  border-color: rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 10%);
+  color: #FFFFFF;
 }
 
 .sidebar nav > a,
@@ -280,11 +319,15 @@ p {
 }
 
 .sidebar nav > div > a {
-  min-height: 38px;
-  margin-top: 3px;
-  border-radius: 8px;
-  color: #D0DDE4;
-  font-size: 0.87rem;
+  min-height: 42px;
+  margin-top: 2px;
+  border-radius: 9px;
+  color: #D5E2E8;
+  font-size: 0.9rem;
+  font-weight: 520;
+  letter-spacing: 0.005em;
+  padding-left: 14px;
+  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 
 .sidebar nav > div > a:hover {
