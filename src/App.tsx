@@ -41,6 +41,28 @@ import Sales from './pages/Sales';
 import OpeningBalances from './pages/OpeningBalances';
 
 // ---------------------------------------------------------
+// PAGE TITLES
+// ---------------------------------------------------------
+
+const TITLES: Record<string, string> = {
+  '/': 'Dashboard',
+  '/sell': 'New sale',
+  '/sales': 'Sales',
+  '/customers': 'Customers',
+  '/inventory': 'Inventory',
+  '/purchases': 'Purchases',
+  '/vendors': 'Vendors',
+  '/receivables': 'Receivables',
+  '/payables': 'Payables',
+  '/expenses': 'Expenses',
+  '/accounting': 'Accounting',
+  '/opening': 'Opening balances',
+  '/users': 'Users',
+  '/settings': 'Settings',
+  '/account': 'Account',
+};
+
+// ---------------------------------------------------------
 // SESSION COUNTDOWN
 // ---------------------------------------------------------
 
@@ -57,7 +79,10 @@ function Countdown() {
     if (Number.isNaN(exp)) return;
 
     const tick = () => {
-      const seconds = Math.floor((exp - Date.now()) / 1000);
+      const seconds = Math.max(
+        0,
+        Math.floor((exp - Date.now()) / 1000)
+      );
 
       setLeft(seconds);
 
@@ -69,28 +94,51 @@ function Countdown() {
 
     tick();
 
-    const id = setInterval(tick, 1000);
+    const id = window.setInterval(tick, 1000);
 
-    return () => clearInterval(id);
-  }, [exp]);
+    return () => window.clearInterval(id);
+  }, [exp, logout]);
 
   if (Number.isNaN(exp)) return null;
 
   const h = Math.floor(left / 3600);
   const m = Math.floor((left % 3600) / 60);
+  const s = left % 60;
   const soon = left < 600;
+
+  const display =
+    h > 0
+      ? `${h}h ${m}m`
+      : left < 60
+        ? `${s}s`
+        : `${m}m`;
 
   return (
     <span
       className={
-        'hidden text-xs md:inline ' +
+        'hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs md:inline-flex ' +
         (soon
-          ? 'font-semibold text-amber-200'
-          : 'text-sky-100')
+          ? 'border-amber-300/30 bg-amber-400/10 font-semibold text-amber-100'
+          : 'border-white/10 bg-white/5 text-sky-100')
       }
-      title="You will be signed out automatically"
+      title="You will be signed out automatically when your session expires"
+      aria-label={`Session ends in ${h > 0 ? `${h} hours and ` : ''}${m} minutes`}
     >
-      Session ends in {h > 0 ? h + 'h ' : ''}{m}m
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className="h-3.5 w-3.5 shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+
+      <span>Session {display}</span>
     </span>
   );
 }
@@ -117,45 +165,51 @@ class PageGuard extends Component<
     return this.state.failed ? (
       <div
         role="alert"
-        className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-800"
+        className="mx-auto max-w-3xl rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800 shadow-sm"
       >
-        <h3 className="mb-2 font-semibold text-red-900">
-          Unable to display this page
-        </h3>
+        <div className="flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-100">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5M12 16h.01" />
+            </svg>
+          </span>
 
-        <p className="text-sm">
-          Your data is safe. Try another page or refresh
-          (Ctrl + F5). If the problem continues, contact
-          your administrator.
-        </p>
+          <div>
+            <h3 className="font-semibold text-red-900">
+              Unable to display this page
+            </h3>
+
+            <p className="mt-1 text-sm leading-6">
+              Your data is safe. Try refreshing the page or
+              navigating to another section. If the problem
+              continues, contact your administrator.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-800 transition-colors hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+            >
+              Refresh page
+            </button>
+          </div>
+        </div>
       </div>
     ) : (
       this.props.children
     );
   }
 }
-
-// ---------------------------------------------------------
-// PAGE TITLES
-// ---------------------------------------------------------
-
-const TITLES: Record<string, string> = {
-  '/': 'Dashboard',
-  '/sell': 'New sale',
-  '/sales': 'Sales',
-  '/customers': 'Customers',
-  '/inventory': 'Inventory',
-  '/purchases': 'Purchases',
-  '/vendors': 'Vendors',
-  '/receivables': 'Receivables',
-  '/payables': 'Payables',
-  '/expenses': 'Expenses',
-  '/accounting': 'Accounting',
-  '/opening': 'Opening balances',
-  '/users': 'Users',
-  '/settings': 'Settings',
-  '/account': 'Account',
-};
 
 // ---------------------------------------------------------
 // PAGE QUALITY HELPERS
@@ -212,6 +266,7 @@ function MobileMenuIcon() {
       stroke="currentColor"
       strokeWidth="1.8"
       strokeLinecap="round"
+      strokeLinejoin="round"
     >
       <path d="M4 6h16M4 12h16M4 18h16" />
     </svg>
@@ -229,10 +284,12 @@ function Layout() {
   usePageQuality(location.pathname);
 
   return (
-    <div className="min-h-screen text-slate-800">
+    <div className="min-h-screen bg-slate-50 text-slate-800">
+      {/* ACCESSIBILITY: SKIP NAVIGATION */}
+
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold focus:text-slate-900 focus:shadow-lg"
       >
         Skip to content
       </a>
@@ -240,15 +297,16 @@ function Layout() {
       {/* GLOBAL APPLICATION HEADER */}
 
       <header className="sticky top-0 z-40">
-        <div className="topbar bg-brand text-white">
+        <div className="topbar bg-brand text-white shadow-sm">
           <div
             className="
-              flex min-h-[60px] flex-wrap items-center
-              gap-x-4 gap-y-2 px-4 py-2
-              lg:flex-nowrap lg:gap-x-6
-            "
+              flex min-h-[64px] flex-wrap items-center
+              gap-x-4 gap-y-2 px-4 py-2.5
+              sm:px-5
+              lg:flex-nowrap lg:gap-x-6 lg:px-6
+          "
           >
-            {/* BRAND AREA — NO DESKTOP HAMBURGER */}
+            {/* BRAND */}
 
             <Link
               to="/"
@@ -257,12 +315,16 @@ function Layout() {
                 group flex shrink-0 items-center gap-2.5
                 rounded-lg py-1
                 transition-opacity hover:opacity-90
+                focus-visible:outline
+                focus-visible:outline-2
+                focus-visible:outline-offset-4
+                focus-visible:outline-white
               "
             >
               <span
                 className="
                   grid h-9 w-9 place-items-center
-                  rounded-lg bg-white p-0.5 shadow-sm
+                  rounded-xl bg-white p-0.5 shadow-sm
                 "
               >
                 <img
@@ -282,7 +344,7 @@ function Layout() {
               </span>
             </Link>
 
-            {/* BRAND / SEARCH SEPARATOR */}
+            {/* DESKTOP SEPARATOR */}
 
             <div
               aria-hidden="true"
@@ -307,16 +369,16 @@ function Layout() {
             <div
               className="
                 ml-auto flex shrink-0 items-center
-                gap-2.5 text-sm sm:gap-3
+                gap-2 sm:gap-3
               "
             >
-              {/* MOBILE MENU BUTTON ONLY */}
+              {/* MOBILE NAVIGATION */}
 
               <button
                 type="button"
-                aria-label="Open navigation"
+                aria-label="Toggle navigation"
                 aria-controls="primary-navigation"
-                title="Open navigation"
+                title="Toggle navigation"
                 onClick={() =>
                   window.dispatchEvent(new Event('unio-menu'))
                 }
@@ -338,20 +400,33 @@ function Layout() {
 
               <Countdown />
 
+              {/* USER AVATAR */}
+
               <span
                 aria-hidden="true"
                 className="
-                  grid h-8 w-8 place-items-center
+                  grid h-9 w-9 shrink-0 place-items-center
                   rounded-full border border-white/15
-                  bg-white/15 text-xs font-semibold uppercase
+                  bg-white/15 text-sm font-semibold uppercase
                 "
               >
                 {user?.username?.[0] ?? '?'}
               </span>
 
-              <span className="hidden text-sm font-medium text-white/90 sm:inline">
+              {/* USERNAME */}
+
+              <span
+                className="
+                  hidden max-w-[140px] truncate
+                  text-sm font-medium text-white/90
+                  sm:inline
+                "
+                title={user?.username ?? ''}
+              >
                 {user?.username}
               </span>
+
+              {/* SIGN OUT */}
 
               <button
                 type="button"
@@ -360,6 +435,11 @@ function Layout() {
                   px-3 py-2 text-xs font-semibold
                   text-white transition-colors
                   hover:border-white/50 hover:bg-white/10
+                  focus-visible:outline
+                  focus-visible:outline-2
+                  focus-visible:outline-offset-2
+                  focus-visible:outline-white
+                  active:scale-[0.98]
                 "
                 onClick={() => void logout()}
               >
@@ -370,7 +450,7 @@ function Layout() {
         </div>
       </header>
 
-      {/* APPLICATION BODY */}
+      {/* APPLICATION WORKSPACE */}
 
       <div className="lg:flex lg:items-start">
         <NavBar admin={user?.role === 'ADMIN'} />
@@ -378,9 +458,15 @@ function Layout() {
         <main
           id="main"
           tabIndex={-1}
+          aria-label="Main workspace"
           className="
-            min-w-0 flex-1 px-4 py-6
-            outline-none lg:px-8
+            min-h-[calc(100vh-64px)]
+            min-w-0 flex-1
+            px-4 py-5
+            outline-none
+            sm:px-5 sm:py-6
+            lg:px-8 lg:py-7
+            xl:px-9
           "
         >
           <PageGuard
@@ -403,9 +489,22 @@ function RequireAuth() {
 
   if (loading) {
     return (
-      <p className="p-6 text-slate-600">
-        Loading…
-      </p>
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div
+          className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-teal-700"
+            aria-hidden="true"
+          />
+
+          <span className="text-sm font-medium text-slate-600">
+            Loading your workspace…
+          </span>
+        </div>
+      </div>
     );
   }
 
