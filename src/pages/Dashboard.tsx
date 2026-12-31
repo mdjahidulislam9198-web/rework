@@ -224,7 +224,7 @@ export default function Dashboard() {
             <span className="text-[11px] text-slate-400">{from === to ? 'Selected day' : 'Selected period'}</span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric title="Sales revenue" value={money(totalSales)} note={sales.length + ' invoices in period'} tone="bg-blue-100 text-blue-700" surface="bg-gradient-to-br from-blue-50 to-white border-blue-100" icon="sales" featured />
+            <Metric title="Sales revenue" value={money(totalSales)} note={sales.length + ' invoices in period'} tone="bg-blue-100 text-blue-700" surface="bg-gradient-to-br from-blue-50 to-white border-blue-100" icon="sales" />
             {admin && <>
               <Metric title="Purchases" value={money(totalPurchases)} note={purchases.length + ' bills in period'} tone="bg-teal-100 text-teal-700" surface="bg-gradient-to-br from-teal-50 to-white border-teal-100" icon="purchase" />
               <Metric title="Net profit" value={money(data.profit?.netProfit)} note={'Gross profit ' + money(data.profit?.grossProfit)} tone="bg-emerald-100 text-emerald-700" surface="bg-gradient-to-br from-emerald-50 to-white border-emerald-100" icon="profit" />
