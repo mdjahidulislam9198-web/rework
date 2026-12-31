@@ -289,17 +289,6 @@ export default function NavBar({
           slim ? 'justify-center' : 'justify-between',
         ].join(' ')}
       >
-        {!slim && (
-          <div className="min-w-0">
-            <span className="block pl-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-              Workspace
-            </span>
-            <span className="block pl-1 text-xs text-slate-500">
-              Business management
-            </span>
-          </div>
-        )}
-
         <button
           type="button"
           onClick={toggleDesktopSidebar}
