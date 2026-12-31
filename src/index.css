@@ -251,7 +251,7 @@ p {
 .sidebar nav > div > button {
   min-height: 43px;
   border-radius: 10px;
-  color: #C7D6DE;
+  color: #E0EAF0;
   font-size: 0.88rem;
   font-weight: 560;
   letter-spacing: 0.005em;
@@ -283,8 +283,8 @@ p {
   min-height: 38px;
   margin-top: 3px;
   border-radius: 8px;
-  color: #B9CBD4;
-  font-size: 0.85rem;
+  color: #D0DDE4;
+  font-size: 0.87rem;
 }
 
 .sidebar nav > div > a:hover {
