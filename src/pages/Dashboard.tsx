@@ -47,7 +47,7 @@ function Metric({ title, value, note, tone, icon, featured = false }: {
   return (
     <article className={(featured
       ? 'relative overflow-hidden rounded-2xl bg-[#103B4A] p-5 text-white shadow-[0_12px_30px_rgba(16,59,74,.16)]'
-      : 'rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,35,45,.035)] hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,35,45,.08)]') + ' transition-all duration-200'}>
+      : 'rounded-2xl border border-slate-200/80 p-5 shadow-[0_3px_12px_rgba(15,35,45,.035)] hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,35,45,.08)] ' + surface) + ' transition-all duration-200'}>
       {featured && <div className="pointer-events-none absolute -right-8 -top-12 h-36 w-36 rounded-full border-[22px] border-white/[0.06]" />}
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -224,16 +224,16 @@ export default function Dashboard() {
             <span className="text-[11px] text-slate-400">{from === to ? 'Selected day' : 'Selected period'}</span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric title="Sales revenue" value={money(totalSales)} note={sales.length + ' invoices in period'} tone="bg-blue-50 text-blue-700" icon="sales" featured />
+            <Metric title="Sales revenue" value={money(totalSales)} note={sales.length + ' invoices in period'} tone="bg-blue-100 text-blue-700" surface="bg-gradient-to-br from-blue-50 to-white border-blue-100" icon="sales" featured />
             {admin && <>
-              <Metric title="Purchases" value={money(totalPurchases)} note={purchases.length + ' bills in period'} tone="bg-teal-50 text-teal-700" icon="purchase" />
-              <Metric title="Net profit" value={money(data.profit?.netProfit)} note={'Gross profit ' + money(data.profit?.grossProfit)} tone="bg-emerald-50 text-emerald-700" icon="profit" />
-              <Metric title="Expenses" value={money(data.profit?.totalExpenses)} note={'Returns ' + money(data.analytics?.totalReturns)} tone="bg-orange-50 text-orange-700" icon="expense" />
-              <Metric title="Receivables" value={money(data.receivable?.total)} note={'Outstanding · as of ' + shortDate(to)} tone="bg-violet-50 text-violet-700" icon="receivable" />
-              <Metric title="Payables" value={money(data.payable?.total)} note={'Outstanding · as of ' + shortDate(to)} tone="bg-rose-50 text-rose-700" icon="payable" />
-              <Metric title="Inventory value" value={money(data.stock?.total ?? data.stock?.totalValue)} note={'Valuation · as of ' + shortDate(to)} tone="bg-cyan-50 text-cyan-700" icon="stock" />
+              <Metric title="Purchases" value={money(totalPurchases)} note={purchases.length + ' bills in period'} tone="bg-teal-100 text-teal-700" surface="bg-gradient-to-br from-teal-50 to-white border-teal-100" icon="purchase" />
+              <Metric title="Net profit" value={money(data.profit?.netProfit)} note={'Gross profit ' + money(data.profit?.grossProfit)} tone="bg-emerald-100 text-emerald-700" surface="bg-gradient-to-br from-emerald-50 to-white border-emerald-100" icon="profit" />
+              <Metric title="Expenses" value={money(data.profit?.totalExpenses)} note={'Returns ' + money(data.analytics?.totalReturns)} tone="bg-orange-100 text-orange-700" surface="bg-gradient-to-br from-orange-50 to-white border-orange-100" icon="expense" />
+              <Metric title="Receivables" value={money(data.receivable?.total)} note={'Outstanding · as of ' + shortDate(to)} tone="bg-violet-100 text-violet-700" surface="bg-gradient-to-br from-violet-50 to-white border-violet-100" icon="receivable" />
+              <Metric title="Payables" value={money(data.payable?.total)} note={'Outstanding · as of ' + shortDate(to)} tone="bg-rose-100 text-rose-700" surface="bg-gradient-to-br from-rose-50 to-white border-rose-100" icon="payable" />
+              <Metric title="Inventory value" value={money(data.stock?.total ?? data.stock?.totalValue)} note={'Valuation · as of ' + shortDate(to)} tone="bg-cyan-100 text-cyan-700" surface="bg-gradient-to-br from-cyan-50 to-white border-cyan-100" icon="stock" />
             </>}
-            <Metric title="Low stock items" value={data.products ? low.length : '—'} note={(data.products?.length ?? 0) + ' products tracked'} tone="bg-amber-50 text-amber-700" icon="alert" />
+            <Metric title="Low stock items" value={data.products ? low.length : '—'} note={(data.products?.length ?? 0) + ' products tracked'} tone="bg-amber-100 text-amber-700" surface="bg-gradient-to-br from-amber-50 to-white border-amber-100" icon="alert" />
           </div>
         </section>
 
