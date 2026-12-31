@@ -2,9 +2,9 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
-// ---------------------------------------------------------
+// =========================================================
 // NAVIGATION TYPES
-// ---------------------------------------------------------
+// =========================================================
 
 type Item = {
   to: string;
@@ -20,9 +20,9 @@ type Group = {
   items?: Item[];
 };
 
-// ---------------------------------------------------------
+// =========================================================
 // NAVIGATION CONFIGURATION
-// ---------------------------------------------------------
+// =========================================================
 
 const GROUPS: Group[] = [
   {
@@ -43,8 +43,18 @@ const GROUPS: Group[] = [
     label: 'Procurement',
     icon: 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19h.01M17 19h.01',
     items: [
-      { to: '/purchases', label: 'Purchases', hint: 'Stock bought from vendors', admin: true },
-      { to: '/vendors', label: 'Vendors', hint: 'Supplier list', admin: true },
+      {
+        to: '/purchases',
+        label: 'Purchases',
+        hint: 'Stock bought from vendors',
+        admin: true,
+      },
+      {
+        to: '/vendors',
+        label: 'Vendors',
+        hint: 'Supplier list',
+        admin: true,
+      },
     ],
   },
   {
@@ -56,27 +66,66 @@ const GROUPS: Group[] = [
     label: 'Financial Management',
     icon: 'M3 7h18v12H3zM3 7l12-4v4M16 13h.01',
     items: [
-      { to: '/receivables', label: 'Receivables', hint: 'Money customers owe you', admin: true },
-      { to: '/payables', label: 'Payables', hint: 'Money you owe vendors', admin: true },
-      { to: '/expenses', label: 'Expenses', hint: 'Rent, salaries and other costs', admin: true },
-      { to: '/accounting', label: 'Accounting', hint: 'Reports, journal and accounts', admin: true },
+      {
+        to: '/receivables',
+        label: 'Receivables',
+        hint: 'Money customers owe you',
+        admin: true,
+      },
+      {
+        to: '/payables',
+        label: 'Payables',
+        hint: 'Money you owe vendors',
+        admin: true,
+      },
+      {
+        to: '/expenses',
+        label: 'Expenses',
+        hint: 'Rent, salaries and other costs',
+        admin: true,
+      },
+      {
+        to: '/accounting',
+        label: 'Accounting',
+        hint: 'Reports, journal and accounts',
+        admin: true,
+      },
     ],
   },
   {
     label: 'Administration',
     icon: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4',
     items: [
-      { to: '/users', label: 'Users', hint: 'Staff accounts and roles', admin: true },
-      { to: '/settings', label: 'Settings', hint: 'Store configuration', admin: true },
-      { to: '/opening', label: 'Opening balances', hint: 'What you had on day one', admin: true },
-      { to: '/account', label: 'Account', hint: 'Your profile and password' },
+      {
+        to: '/users',
+        label: 'Users',
+        hint: 'Staff accounts and roles',
+        admin: true,
+      },
+      {
+        to: '/settings',
+        label: 'Settings',
+        hint: 'Store configuration',
+        admin: true,
+      },
+      {
+        to: '/opening',
+        label: 'Opening balances',
+        hint: 'What you had on day one',
+        admin: true,
+      },
+      {
+        to: '/account',
+        label: 'Account',
+        hint: 'Your profile and password',
+      },
     ],
   },
 ];
 
-// ---------------------------------------------------------
+// =========================================================
 // ICONS
-// ---------------------------------------------------------
+// =========================================================
 
 function Icon({ d }: { d: string }) {
   return (
@@ -122,22 +171,24 @@ function CollapseIcon({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-// ---------------------------------------------------------
+// =========================================================
 // NAVIGATION LINK STYLE
-// ---------------------------------------------------------
+// =========================================================
 
 const row = ({ isActive }: { isActive: boolean }) =>
   [
-    'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2',
-    'font-medium transition-all duration-150',
+    'flex min-h-11 items-center gap-3 rounded-xl px-3 py-2',
+    'text-sm font-semibold transition-all duration-150',
+    'focus-visible:outline focus-visible:outline-2',
+    'focus-visible:outline-offset-2 focus-visible:outline-teal-300',
     isActive
-      ? 'bg-accent text-white shadow-sm'
-      : 'text-slate-300 hover:bg-white/10 hover:text-white',
+      ? 'bg-gradient-to-r from-teal-600 to-teal-700 text-white shadow-md shadow-black/10'
+      : 'text-slate-300 hover:bg-white/[0.08] hover:text-white',
   ].join(' ');
 
-// ---------------------------------------------------------
+// =========================================================
 // SIDEBAR
-// ---------------------------------------------------------
+// =========================================================
 
 export default function NavBar({
   admin,
@@ -150,16 +201,18 @@ export default function NavBar({
   const [slim, setSlim] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
+  // Keep current page information available globally.
   useEffect(() => {
     document.documentElement.dataset.page =
       pathname.split('/')[1] || 'home';
   }, [pathname]);
 
+  // Close mobile navigation after navigating.
   useEffect(() => {
     setMenu(false);
   }, [pathname]);
 
-  // Mobile header button uses this event.
+  // Mobile header button communicates with the sidebar.
   useEffect(() => {
     const toggle = () => {
       if (window.matchMedia('(min-width: 64rem)').matches) {
@@ -176,7 +229,7 @@ export default function NavBar({
     };
   }, []);
 
-  // Reset collapsed state when crossing responsive breakpoints.
+  // Reset mobile and collapsed states when screen size changes.
   useEffect(() => {
     const media = window.matchMedia('(min-width: 64rem)');
 
@@ -192,6 +245,21 @@ export default function NavBar({
 
     return () => {
       media.removeEventListener('change', handleChange);
+    };
+  }, []);
+
+  // Close the mobile menu with Escape.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenu(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
@@ -222,9 +290,14 @@ export default function NavBar({
         ].join(' ')}
       >
         {!slim && (
-          <span className="pl-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
-            Workspace
-          </span>
+          <div className="min-w-0">
+            <span className="block pl-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+              Workspace
+            </span>
+            <span className="block pl-1 text-xs text-slate-500">
+              Business management
+            </span>
+          </div>
         )}
 
         <button
@@ -237,17 +310,37 @@ export default function NavBar({
             slim ? 'Expand sidebar' : 'Collapse sidebar'
           }
           className="
-            grid h-9 w-9 place-items-center rounded-lg
-            border border-white/10 text-slate-300
-            transition-all duration-150
+            grid h-9 w-9 shrink-0 place-items-center
+            rounded-lg border border-white/10
+            text-slate-300 transition-all duration-150
             hover:border-white/20 hover:bg-white/10
             hover:text-white active:scale-95
             focus-visible:outline focus-visible:outline-2
-            focus-visible:outline-offset-2 focus-visible:outline-teal-300
+            focus-visible:outline-offset-2
+            focus-visible:outline-teal-300
           "
         >
           <CollapseIcon collapsed={slim} />
         </button>
+      </div>
+
+      {/* MOBILE NAVIGATION STATUS */}
+
+      <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 lg:hidden">
+        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+          Workspace navigation
+        </span>
+
+        {menu && (
+          <button
+            type="button"
+            onClick={() => setMenu(false)}
+            className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white"
+            aria-label="Close navigation"
+          >
+            Close
+          </button>
+        )}
       </div>
 
       {/* NAVIGATION CONTENT */}
@@ -264,6 +357,10 @@ export default function NavBar({
           className="space-y-2"
         >
           {GROUPS.map(group => {
+            const groupId = group.label
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-');
+
             if (group.to) {
               return (
                 <NavLink
@@ -308,13 +405,16 @@ export default function NavBar({
                   type="button"
                   title={slim ? group.label : undefined}
                   aria-expanded={slim ? false : shown}
+                  aria-controls={`navigation-${groupId}`}
                   onClick={() => {
                     if (slim) {
                       setSlim(false);
+
                       setOpen(current => ({
                         ...current,
                         [group.label]: true,
                       }));
+
                       return;
                     }
 
@@ -325,11 +425,15 @@ export default function NavBar({
                   }}
                   className={[
                     'flex min-h-11 w-full items-center gap-3',
-                    'rounded-lg px-3 text-left',
-                    'font-semibold transition-all duration-150',
+                    'rounded-xl px-3 text-left',
+                    'text-sm font-semibold',
+                    'transition-all duration-150',
+                    'focus-visible:outline focus-visible:outline-2',
+                    'focus-visible:outline-offset-2',
+                    'focus-visible:outline-teal-300',
                     activeGroup
-                      ? 'bg-white/10 text-white'
-                      : 'text-slate-300 hover:bg-white/10 hover:text-white',
+                      ? 'bg-white/[0.09] text-white'
+                      : 'text-slate-300 hover:bg-white/[0.08] hover:text-white',
                     slim ? 'lg:justify-center' : '',
                   ].join(' ')}
                 >
@@ -345,21 +449,31 @@ export default function NavBar({
                     {group.label}
                   </span>
 
-                  <span
+                  <svg
                     aria-hidden="true"
+                    viewBox="0 0 20 20"
                     className={[
-                      'text-xs text-slate-400',
+                      'h-4 w-4 shrink-0 text-slate-400',
+                      'transition-transform duration-150',
+                      shown ? 'rotate-180' : '',
                       slim ? 'lg:hidden' : '',
                     ].join(' ')}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                   >
-                    {shown ? '▾' : '▸'}
-                  </span>
+                    <path d="m5 7 5 5 5-5" />
+                  </svg>
                 </button>
 
                 {shown && (
                   <div
+                    id={`navigation-${groupId}`}
                     className={[
                       'mt-1 space-y-1',
+                      'border-l border-white/10 ml-[21px] pl-2',
                       slim ? 'lg:hidden' : '',
                     ].join(' ')}
                   >
@@ -371,18 +485,18 @@ export default function NavBar({
                         className={({ isActive }) =>
                           [
                             'flex min-h-10 items-center',
-                            'rounded-lg py-2 pr-3',
+                            'rounded-lg px-3 py-2',
                             'text-sm transition-all duration-150',
-                            'border-l-2',
+                            'focus-visible:outline focus-visible:outline-2',
+                            'focus-visible:outline-offset-2',
+                            'focus-visible:outline-teal-300',
                             isActive
-                              ? 'border-teal-300 bg-teal-500/20 text-white font-semibold'
-                              : 'border-transparent pl-0 text-slate-400 hover:bg-white/10 hover:text-white',
+                              ? 'border-l-2 border-teal-300 bg-teal-500/20 text-white font-semibold'
+                              : 'border-l-2 border-transparent text-slate-400 hover:bg-white/[0.07] hover:text-white',
                           ].join(' ')
                         }
                       >
-                        <span className="pl-10">
-                          {item.label}
-                        </span>
+                        {item.label}
                       </NavLink>
                     ))}
                   </div>
@@ -391,6 +505,19 @@ export default function NavBar({
             );
           })}
         </nav>
+
+        {/* SIDEBAR FOOTER */}
+
+        {!slim && (
+          <div className="mt-8 border-t border-white/[0.08] px-3 pt-4">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+              UNIO Workspace
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              Business management system
+            </p>
+          </div>
+        )}
       </div>
     </aside>
   );
