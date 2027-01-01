@@ -1,6 +1,7 @@
-
 import { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom'; /*qa*/
+import { useAuth } from '../auth';
+import { PAGE_PERM } from '../lib/perms';
 
 // =========================================================
 // NAVIGATION TYPES
@@ -35,7 +36,7 @@ const GROUPS: Group[] = [
     icon: 'M3 4h2l2 12h11l2-8H6M9 20h.01M17 20h.01',
     items: [
       { to: '/sell', label: 'Sell', hint: 'Create a new sale' },
-      { to: '/sales', label: 'Sales', hint: 'Invoices and payments' },
+      { to: '/sales', label: 'Sales', hint: 'Invoices and payments' }, /*qa*/ { to: '/quotes', label: 'Quotes', hint: 'Prices awaiting a sale' },
       { to: '/customers', label: 'Customers', hint: 'Contacts and balances' },
     ],
   },
@@ -114,7 +115,7 @@ const GROUPS: Group[] = [
         hint: 'What you had on day one',
         admin: true,
       },
-      {
+      /*qa*/ { to: '/access', label: 'Access manager', hint: 'Who can do what', admin: true }, {
         to: '/account',
         label: 'Account',
         hint: 'Your profile and password',
@@ -190,12 +191,18 @@ const row = ({ isActive }: { isActive: boolean }) =>
 // SIDEBAR
 // =========================================================
 
+/*qa*/ const visibleGroups = (can: (p: string) => boolean): Group[] =>
+  GROUPS.map(g => g.items ? { ...g, items: g.items.filter(i => !i.admin || can(PAGE_PERM[i.to])).map(i => ({ ...i, admin: false })) } : g)
+    .filter(g => g.to || g.items?.length);
+
 export default function NavBar({
   admin,
 }: {
   admin: boolean;
 }) {
-  const { pathname } = useLocation();
+  const { pathname } = useLocation(); /*qa*/
+  const { can } = useAuth();
+  const GROUPS = visibleGroups(can);
 
   const [menu, setMenu] = useState(false);
   const [slim, setSlim] = useState(false);
