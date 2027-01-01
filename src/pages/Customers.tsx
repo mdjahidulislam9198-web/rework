@@ -830,7 +830,7 @@ function Detail({
 
 export default function Customers() {
   const [searchParams] = useSearchParams();
-  const admin = useAuth().user?.role === 'ADMIN';
+  const admin = useAuth().can('documents.reverse');
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
