@@ -10,7 +10,7 @@ const btn = 'rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-
 export default function PartyEditor({ kind, id, party, onSaved, onStatus }: {
   kind: 'customer' | 'vendor'; id: string; party: Party; onSaved: () => void; onStatus: (active: boolean) => void;
 }) {
-  const admin = useAuth().user?.role === 'ADMIN';
+  const admin = useAuth().can(kind === 'customer' ? 'customers.manage' : 'purchases.manage');
   const Kind = kind === 'customer' ? 'Customer' : 'Vendor';
   const daysKey = kind === 'customer' ? 'creditDays' : 'termsDays';
   const [form, setForm] = useState<Record<string, string> | null>(null);
