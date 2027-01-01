@@ -3,8 +3,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { call, session, setAuthLostHandler } from './api/client';
 import { deriveKey, randomSalt, ITERATIONS } from './lib/crypto';
 
-export type User = { id: string; username: string; fullName: string; role: 'ADMIN' | 'STAFF'; expiresAt: string };
-type Ctx = {
+export type User = { id: string; username: string; fullName: string; role: 'ADMIN' | 'STAFF'; expiresAt: string; /*qa*/ permissions?: string[] };
+type Ctx = { /*qa*/ can: (perm: string) => boolean;
   user: User | null; loading: boolean;
   login: (u: string, p: string) => Promise<void>;
   activate: (u: string, code: string, p: string) => Promise<void>;
@@ -28,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const key = await deriveKey(password, p.salt, p.iterations);
     const r = await call<{ token: string; expiresAt: string; user: Omit<User, 'expiresAt'> }>('login', { username, key });
     session.set(r.token);
-    setUser({ ...r.user, expiresAt: r.expiresAt });
+    /*qa*/ setUser(await call<User>('me').catch(() => ({ ...r.user, expiresAt: r.expiresAt })));
   }
   async function activate(username: string, setupCode: string, password: string) {
     const salt = randomSalt();
@@ -40,5 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { await call('logout'); } catch { /* already expired is fine */ }
     session.clear(); setUser(null);
   }
-  return <AuthCtx.Provider value={{ user, loading, login, activate, logout }}>{children}</AuthCtx.Provider>;
+  /*qa*/ // Older backends send no list: fall back to the role.
+  const can = (perm: string) => (user?.permissions ? user.permissions.includes(perm) : user?.role === 'ADMIN');
+  return <AuthCtx.Provider value={{ user, loading, login, activate, logout, can }}>{children}</AuthCtx.Provider>;
 }
