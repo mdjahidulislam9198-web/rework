@@ -1,4 +1,3 @@
-
 import {
   Component,
   useEffect,
@@ -35,7 +34,10 @@ import Accounting from './pages/Accounting';
 import Expenses from './pages/Expenses';
 import Payables from './pages/Payables';
 import Inventory from './pages/Inventory';
-import Pos from './pages/Pos';
+import Pos from './pages/Pos'; /*qa*/
+import Quotes from './pages/Quotes';
+import Access from './pages/Access';
+import { PAGE_PERM } from './lib/perms';
 import Customers from './pages/Customers';
 import Sales from './pages/Sales';
 import OpeningBalances from './pages/OpeningBalances';
@@ -47,7 +49,7 @@ import OpeningBalances from './pages/OpeningBalances';
 const TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/sell': 'New sale',
-  '/sales': 'Sales',
+  '/sales': 'Sales', /*qa*/ '/quotes': 'Quotes', '/access': 'Access manager',
   '/customers': 'Customers',
   '/inventory': 'Inventory',
   '/purchases': 'Purchases',
@@ -522,9 +524,9 @@ function AdminOnly({
 }: {
   children: ReactElement;
 }) {
-  return useAuth().user?.role === 'ADMIN'
-    ? children
-    : <Navigate to="/" replace />;
+  /*qa*/ const { can } = useAuth();
+  const { pathname } = useLocation();
+  return can(PAGE_PERM[pathname.replace(/\/$/, '')] ?? 'access.manage') ? children : <Navigate to="/" replace />;
 }
 
 // ---------------------------------------------------------
@@ -544,6 +546,8 @@ export default function App() {
 
         <Route path="sell" element={<Pos />} />
         <Route path="sales" element={<Sales />} />
+        <Route path="quotes" element={<Quotes />} />
+        <Route path="access" element={<AdminOnly><Access /></AdminOnly>} />{/*qa*/}
         <Route path="customers" element={<Customers />} />
         <Route path="inventory" element={<Inventory />} />
 
