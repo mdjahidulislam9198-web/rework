@@ -59,7 +59,7 @@ const primaryButton =
   'rounded-xl bg-sky-700 px-4 py-3 font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function Pos() {
-  const admin = useAuth().user?.role === 'ADMIN';
+  const admin = useAuth().can('sales.pricing'); /*qa*/
 
   const [prods, setProds] = useState<Prod[]>([]);
   const [custs, setCusts] = useState<Cust[]>([]);
