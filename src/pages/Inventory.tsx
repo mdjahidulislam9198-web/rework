@@ -1455,7 +1455,7 @@ function Valuation() {
 // ─────────────────────────────────────────────────────────────
 
 export default function Inventory() {
-  const admin = useAuth().user?.role === 'ADMIN';
+  const admin = useAuth().can('inventory.manage'); /*qa*/
   const [tab, setTab] = useState<'p' | 'a' | 'v'>('p');
 
   const tabs: {
