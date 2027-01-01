@@ -15,7 +15,7 @@ const statusOf = (s: any) => (s.returned && s.returned >= s.total ? 'RETURNED' :
 
 // ═══ Sales list and invoice detail, with returns. Admins can reverse a sale or a return (a reason is required) ═══
 export default function Sales() {
-  const admin = useAuth().user?.role === 'ADMIN';
+  const { can } = useAuth(); const canReverse = can('documents.reverse'), canReturn = can('sales.returns');
   const [list, setList] = useState<any[]>([]); const [sort, setSort] = useState<Sort>({ sort: 'date', dir: 'desc' }); const [page, setPage] = useState(1); const [info, setInfo] = useState({ total: 0, pages: 1 }); const latest = useRef(0); const [url] = useSearchParams(); const [search, setSearch] = useState(url.get('q') || ''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [d, setD] = useState<any>(null); const [err, setErr] = useState(''); const [pdfBusy, setPdfBusy] = useState(false);
   async function invoice(force = false) {
@@ -76,17 +76,17 @@ export default function Sales() {
           <table className="w-full text-left text-sm"><tbody>{d.items.map((i: any, k: number) => <tr key={k} className="border-b"><td className="py-1">{i.name}</td><td className="text-right">{qtyFmt(i.qty)} × {bdt(i.unitPrice)}</td><td className="text-right">{bdt(i.lineGross)}</td></tr>)}</tbody></table>
           <div className="text-sm">{d.sale.vatTotal > 0 && <div>VAT {bdt(d.sale.vatTotal)}</div>}{d.sale.discount > 0 && <div>Discount {bdt(d.sale.discount)}</div>}
             <div><b>Total {bdt(d.sale.total)}</b>{d.sale.returned > 0 && <> · Returned {bdt(d.sale.returned)}</>} · Paid {bdt(d.sale.paid)} · Due {bdt(d.sale.due)}</div>
-            {admin && d.sale.cogsTotal !== undefined && <div className="text-slate-500">Cost {bdt(d.sale.cogsTotal - (d.sale.returnedCogs || 0))} · Profit {bdt(d.sale.netTotal - (d.sale.returnedNet || 0) - (d.sale.cogsTotal - (d.sale.returnedCogs || 0)))}{d.sale.returned > 0 && ' (after returns)'}</div>}</div>
+            {d.sale.cogsTotal !== undefined && <div className="text-slate-500">Cost {bdt(d.sale.cogsTotal - (d.sale.returnedCogs || 0))} · Profit {bdt(d.sale.netTotal - (d.sale.returnedNet || 0) - (d.sale.cogsTotal - (d.sale.returnedCogs || 0)))}{d.sale.returned > 0 && ' (after returns)'}</div>}</div>
           {d.payments.map((p: any) => <div key={p.paymentId} className="text-sm text-slate-600">{p.date}: {bdt(p.amount)} ({p.lines.map((l: any) => l.method + ' ' + bdt(l.amount)).join(', ')})</div>)}
           {!!d.returns?.length && <div className="space-y-1 text-sm"><h4 className="font-medium">Returns</h4>{d.returns.map((r: any) => <div key={r.returnId} className={'border-b pb-1 ' + (r.status === 'REVERSED' ? 'text-slate-400' : '')}>
             <div>{r.date} · {r.returnId} · {bdt(r.total)}{r.status === 'REVERSED' && ' · REVERSED'}</div>
             <div>{r.items.map((i: any) => i.name + ' × ' + qtyFmt(i.qty)).join(', ')}</div>
             <div className="text-slate-500">Off the due {bdt(r.credit)} · Refunded {bdt(r.refund)} · {r.saleable ? 'Back in stock' : 'Not restocked'} · {r.reason}</div>
-            {admin && <button className="mr-3 underline disabled:opacity-50" disabled={pdfBusy} onClick={() => creditNote(r.returnId)}>Credit note (PDF)</button>}
-            {admin && r.status === 'POSTED' && <button className="underline" onClick={() => reverseReturn(r.txnId)}>Reverse return</button>}</div>)}</div>}
-          {admin && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <ReturnItems key={d.sale.saleId} saleId={d.sale.saleId} onDone={refresh} />}
+            {canReturn && <button className="mr-3 underline disabled:opacity-50" disabled={pdfBusy} onClick={() => creditNote(r.returnId)}>Credit note (PDF)</button>}
+            {canReverse && r.status === 'POSTED' && <button className="underline" onClick={() => reverseReturn(r.txnId)}>Reverse return</button>}</div>)}</div>}
+          {canReturn && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <ReturnItems key={d.sale.saleId} saleId={d.sale.saleId} onDone={refresh} />}
           <div className="flex flex-wrap gap-2"><button className="rounded-lg border border-slate-400 px-4 font-medium disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice()}>{pdfBusy ? 'Preparing…' : 'Download invoice (PDF)'}</button>
-            {admin && <button className="rounded-lg border border-slate-400 px-4 font-medium disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice(true)} title="Rebuild with the current business details">Rebuild PDF</button>}
-            {admin && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <button className="rounded-lg border border-red-700 px-4 font-medium text-red-700" onClick={reverse}>Reverse this sale</button>}</div></div>}</div></div>
+            {canReverse && <button className="rounded-lg border border-slate-400 px-4 font-medium disabled:opacity-50" disabled={pdfBusy} onClick={() => invoice(true)} title="Rebuild with the current business details">Rebuild PDF</button>}
+            {canReverse && d.sale.status === 'POSTED' && d.sale.docType !== 'OPENING' && <button className="rounded-lg border border-red-700 px-4 font-medium text-red-700" onClick={reverse}>Reverse this sale</button>}</div></div>}</div></div>
   );
 }
